@@ -38,3 +38,5 @@ Observed, not external research. One agent-authored pull request in a private re
 Across the 1,000 pull requests by the same author that the repository's search returned for the preceding month, 49 drew three or more requests for changes and 6 drew eight or more; those 49 took 48% of all requests for changes.
 
 Limits: one author, one repository, two reviewing agents, and a search capped at 1,000 results. Requests for changes are counted per review, not per pushed head. The three-round checkpoint is the maintainer's working rule ("if we're on 3 rounds of changes requested, i stop there and see if we're off track"), not a measured optimum, and nothing here shows the checkpoint shortens a review.
+
+A second pull request the same day showed the checkpoint's first wording overcorrecting: asked which layer should own the invariant, a reviewer and an author's agent took the answer to be the platform underneath, and a platform change was opened to defend one caller against a race the base branch already had. The checkpoint now asks first whether the situation needs to exist at all. The account is in `hyper-pr-review`'s `references/evidence.md`.
