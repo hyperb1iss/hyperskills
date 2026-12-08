@@ -89,9 +89,13 @@ Keep the real defect in view. A formatting issue should not crowd out a lost aut
 
 ### Later Rounds
 
-On a later round, read your earlier findings on the change before writing new ones. When each fix has drawn the next finding, or this review would be the third to request changes, the findings share a cause the author has not seen, and another correct finding will not show it to them. State that cause once: the invariant the findings keep probing and the component that should own it, which may be a dependency or platform outside this diff. Name the smallest change that would end the class, and list the instances under it.
+On a later round, read your earlier findings on the change before writing new ones. When each fix has drawn the next finding, or this review would be the third to request changes, the findings share a cause the author has not seen, and another correct finding will not show it to them. State that cause once: the situation the findings keep probing and what in the design makes it possible. Then name the remedy, taking the first of these that fits, and list the instances under it:
 
-The findings stay as valid as they were; what changes is the remedy you point to. A defect whose fix belongs in the layer underneath is reported as that, with the caller's exposure stated, instead of as a request to defend the caller. The author's side of this checkpoint is in `implement`.
+1. A shape in which the situation cannot arise: one writer where there were two, state that is derived instead of kept, the mechanism cut. Rounds that pile up usually mean the change admits a case it does not need, and removing the case is simpler than any guard on it.
+2. A stated gap, when the base already has the defect or its defense would cost more than the harm.
+3. The layer underneath, when that layer's existing contract already promises the guarantee and is failing to keep it.
+
+The findings stay as valid as they were; what changes is the remedy you point to and whether they block. A defect the base already has does not block, however many rounds it has ridden along. A remedy in another layer is a question for whoever owns that layer, asked with the caller's exposure stated. It is never a condition on this change, and it never asks a platform to grow an operation, a field, or a check so one caller can defend itself: that request is the first remedy not yet found. The author's side of this checkpoint is in `implement`.
 
 ## Use Memory and Current Sources Carefully
 

@@ -104,14 +104,15 @@ Findings that keep arriving are evidence about the change, not a verdict on the 
 
 Count the rounds, because from inside the loop each finding looks new. The third request for changes on one change is a checkpoint, and so is a second round in one finding class. Three is the maintainer's convention; the incident behind it is in `references/evidence.md`. Before writing more code, read every round together and answer:
 
-| Question                                                                         | What the answer changes                                                                                                  |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Which component should own the invariant these findings keep probing?            | When it is a dependency, a platform, or a caller, fix it there in its own change and delete what this one built to cover |
-| Did each fix add a mechanism (a guard, a receipt, a retry, a state field)?       | When the next round found a hole in it, the design is the defect: restructure or cut, and keep the larger head on a ref  |
-| Did a reviewer name another fix, even in passing ("or do X before reporting Y")? | Weigh it before answering the finding where it was reported                                                              |
-| Has the diff outgrown the request?                                               | Compare it to the request, not to the last review; hardening that survives the cut is filed separately                   |
+| Question                                                                             | What the answer changes                                                                                                                    |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| What makes the situation these findings probe possible, and does the change need it? | When a shape exists in which it cannot arise (one writer, derived state, the mechanism cut), take that shape before deciding who guards it |
+| Which component should own the invariant these findings keep probing?                | When a dependency, a platform, or a caller already promises it, fix it there in its own change and delete what this one built to cover     |
+| Did each fix add a mechanism (a guard, a receipt, a retry, a state field)?           | When the next round found a hole in it, the design is the defect: restructure or cut, and keep the larger head on a ref                    |
+| Did a reviewer name another fix, even in passing ("or do X before reporting Y")?     | Weigh it before answering the finding where it was reported                                                                                |
+| Has the diff outgrown the request?                                                   | Compare it to the request, not to the last review; hardening that survives the cut is filed separately                                     |
 
-Keeping a fix scoped to its bug does not mean imitating, inside it, a guarantee the layer underneath should give. Tell the user the round count, what the findings share, and the direction you took, then go on with it; a third round is the point where a person looks at the shape, so they need to hear about it from you.
+Take the questions in that order. The first one usually has an answer, and it is the one that deletes code on both sides of a boundary. Keeping a fix scoped to its bug does not mean imitating, inside it, a guarantee the layer underneath should give. It does not mean asking that layer for a new operation, field, or check either: a layer that has to grow for one caller is being asked to guard a situation the caller could stop creating. Tell the user the round count, what the findings share, and the direction you took, then go on with it; a third round is the point where a person looks at the shape, so they need to hear about it from you.
 
 ## Review and Commit Coherent Work
 
@@ -131,14 +132,14 @@ Reviewed 2026-09-04 and 2026-10-27; sources and their limits are in `references/
 
 ## Anti-Patterns
 
-| Anti-pattern                                  | Better move                                                             |
-| --------------------------------------------- | ----------------------------------------------------------------------- |
-| Verify after an arbitrary number of edits     | Verify before relying on a new uncertain contract                       |
-| Run every suite for a small change            | Run required and relevant gates; expand for evidence-based reasons      |
-| Accept a green badge without coverage         | Inspect what ran and what assertion it supports                         |
-| Call an issue pre-existing from an empty grep | Compare controlled executions and trace causality                       |
-| Treat reviewer approval as consumer proof     | Test the changed behavior where its output is used                      |
-| Answer each round where its finding landed    | At the third, ask what the pile says was missed and which layer owns it |
+| Anti-pattern                                  | Better move                                                            |
+| --------------------------------------------- | ---------------------------------------------------------------------- |
+| Verify after an arbitrary number of edits     | Verify before relying on a new uncertain contract                      |
+| Run every suite for a small change            | Run required and relevant gates; expand for evidence-based reasons     |
+| Accept a green badge without coverage         | Inspect what ran and what assertion it supports                        |
+| Call an issue pre-existing from an empty grep | Compare controlled executions and trace causality                      |
+| Treat reviewer approval as consumer proof     | Test the changed behavior where its output is used                     |
+| Answer each round where its finding landed    | At the third, ask whether the situation has to exist, then who owns it |
 
 ## What This Skill is NOT
 
