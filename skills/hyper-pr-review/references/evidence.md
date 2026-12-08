@@ -58,3 +58,7 @@ Local evaluation, 2026-11-20: `evals/cases/review` holds paired synthetic pull r
 - Several twins believed clean drew blocking findings that were real defects, so a blocking finding on a twin needs adjudication before it counts as a false positive.
 
 Limits: synthetic cases written by a model, small samples (two to five trials per cell), one model family, no execution, and no multi-round cases, so the re-review guidance is untested here. The guidance kept from this review (instruction files as content under review, claims checked against the code, re-review state, the narrower inconclusive verdict) rests on the sources above and on the corpus count. None of it showed a measured effect.
+
+## 2026-12-08 review rounds
+
+Observed: one agent-authored pull request drew eight requests for changes from one reviewing agent in under 24 hours. Every finding held up. Most were holes in defenses the author had added in answer to earlier rounds, for an invariant that the layer underneath should have owned; the review ended once that layer was fixed and the defenses were deleted. The Later Rounds guidance in `SKILL.md` comes from that review, and the fuller account with its counts and limits is in `implement`'s `references/evidence.md`. One pull request; it shows the failure, not that the guidance prevents it.

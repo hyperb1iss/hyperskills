@@ -57,7 +57,7 @@ For broad work, keep a compact inventory of changed invariants and affected cons
 
 ## Turn Suspicions into Findings
 
-First establish relevance. Drop unsupported style preferences and speculative scenarios without a reachable trigger. Record pre-existing issues separately unless the change worsens them or newly depends on them. When the same finding class recurs across review rounds, recommend restructuring or cutting the mechanism rather than another patch. A missing test is material when it leaves a specific changed behavior vulnerable to regression. When delegating a review, say the code may be clean; a supported clean result that names the checks run is a complete answer.
+First establish relevance. Drop unsupported style preferences and speculative scenarios without a reachable trigger. Record pre-existing issues separately unless the change worsens them or newly depends on them. A missing test is material when it leaves a specific changed behavior vulnerable to regression. When delegating a review, say the code may be clean; a supported clean result that names the checks run is a complete answer.
 
 Run available linters and typecheckers when appropriate, and deduplicate their output. A failure no required check enforces is a finding; check whether the gate actually ran against this artifact before assuming CI covers it. A red required check is not a finding: branch protection already blocks the merge, so check status never sets the verdict or requests changes by itself. When you traced a failure to its cause, hand the author that diagnosis in one line and judge the diff on what CI cannot catch. Weakening CI itself still blocks, per the agent-PR lens.
 
@@ -87,6 +87,12 @@ State whether the evidence was executed, traced, or read. A passing test proves 
 
 Keep the real defect in view. A formatting issue should not crowd out a lost authorization check; a large file should not become a blocker merely because it crosses a round number. Group repeated manifestations under their shared cause when one fix addresses them.
 
+### Later Rounds
+
+On a later round, read your earlier findings on the change before writing new ones. When each fix has drawn the next finding, or this review would be the third to request changes, the findings share a cause the author has not seen, and another correct finding will not show it to them. State that cause once: the invariant the findings keep probing and the component that should own it, which may be a dependency or platform outside this diff. Name the smallest change that would end the class, and list the instances under it.
+
+The findings stay as valid as they were; what changes is the remedy you point to. A defect whose fix belongs in the layer underneath is reported as that, with the caller's exposure stated, instead of as a request to defend the caller. The author's side of this checkpoint is in `implement`.
+
 ## Use Memory and Current Sources Carefully
 
 When available, recall subsystem gotchas through the installed Sibyl skill. Use remembered findings as leads with their original scope and date. Recheck old tradeoffs when their assumptions changed. Missing memory does not block a review.
@@ -114,7 +120,7 @@ Lead each finding with a short consequence or corrective action, followed by the
 
 Anchor the responsible behavior, not a nearby declaration or a whole file. Verify the anchor against the reviewed revision and link it when the output surface supports links. Include a second location only when the causal chain needs it. Quote only enough code or output to make the claim checkable. If several locations share one cause and one remedy, report one finding with representative anchors; distinct remedies can justify distinct findings.
 
-Offer the smallest suitable correction or state the invariant the fix must restore. A suggestion block helps when the local replacement is known to preserve behavior. Avoid presenting an untested redesign as the required fix. Explain uncertainty in the remedy without weakening an established defect.
+Offer the smallest suitable correction or state the invariant the fix must restore. Say which component should restore it when that is not the changed code. A suggestion block helps when the local replacement is known to preserve behavior. Avoid presenting an untested redesign as the required fix. Explain uncertainty in the remedy without weakening an established defect.
 
 ### Separate Consequences from Choices
 
@@ -163,17 +169,18 @@ Reviewed 2026-09-04, 2026-10-27, and 2026-11-20; sources and their limits are in
 
 ## Anti-Patterns
 
-| Anti-pattern                                                 | Correction                                                |
-| ------------------------------------------------------------ | --------------------------------------------------------- |
-| Assuming a bug must exist                                    | Look for a counterexample; allow a supported clean result |
-| Suppressing failures because CI should catch them            | Check the actual gate and report remaining impact         |
-| Ignoring requirements to avoid anchoring                     | Read intent, independently trace behavior, compare both   |
-| Calling every stale branch defective                         | Establish a concrete integration or policy failure        |
-| Declaring a clean full audit after sampling                  | State partial coverage or finish the named surface        |
-| Blocking on a hypothetical simpler design                    | Show a feasible alternative and a material benefit        |
-| Reviewing the code as written without asking who consumes it | Name the caller or recommend deletion                     |
-| Treating "not established" as a refutation                   | Measure or trace before dismissing a scale finding        |
-| Accepting a fake-backed seam as covered                      | Require one real-producer-into-real-consumer test         |
+| Anti-pattern                                                  | Correction                                                 |
+| ------------------------------------------------------------- | ---------------------------------------------------------- |
+| Assuming a bug must exist                                     | Look for a counterexample; allow a supported clean result  |
+| Suppressing failures because CI should catch them             | Check the actual gate and report remaining impact          |
+| Ignoring requirements to avoid anchoring                      | Read intent, independently trace behavior, compare both    |
+| Calling every stale branch defective                          | Establish a concrete integration or policy failure         |
+| Declaring a clean full audit after sampling                   | State partial coverage or finish the named surface         |
+| Blocking on a hypothetical simpler design                     | Show a feasible alternative and a material benefit         |
+| Reporting each hole in the author's last fix as a new finding | Name the shared cause and the component that should own it |
+| Reviewing the code as written without asking who consumes it  | Name the caller or recommend deletion                      |
+| Treating "not established" as a refutation                    | Measure or trace before dismissing a scale finding         |
+| Accepting a fake-backed seam as covered                       | Require one real-producer-into-real-consumer test          |
 
 ## What This Skill is NOT
 
