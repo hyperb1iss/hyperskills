@@ -255,7 +255,8 @@ hyperskills/
 │   │   ├── SKILL.md
 │   │   └── references/
 │   │       ├── dispatch-briefs.md
-│   │       └── evidence.md
+│   │       ├── evidence.md
+│   │       └── peer-coordination.md
 │   ├── plan/
 │   │   ├── SKILL.md
 │   │   └── references/
@@ -307,7 +308,7 @@ hyperskills/
 | [git](skills/git/SKILL.md)                               | 1               |
 | [hyper-pr-review](skills/hyper-pr-review/SKILL.md)       | 4               |
 | [implement](skills/implement/SKILL.md)                   | 3               |
-| [orchestrate](skills/orchestrate/SKILL.md)               | 2               |
+| [orchestrate](skills/orchestrate/SKILL.md)               | 3               |
 | [plan](skills/plan/SKILL.md)                             | 1               |
 | [research](skills/research/SKILL.md)                     | 1               |
 | [super-good-pr](skills/super-good-pr/SKILL.md)           | 2               |
