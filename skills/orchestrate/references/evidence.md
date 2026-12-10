@@ -18,3 +18,9 @@ Limits and reconciliation: the two arXiv results were read from their abstracts 
 Thariq Shihipar (Claude Code, Anthropic), [Unhobbling Claude: the difficulties and processes of building agents](https://www.youtube.com/watch?v=FlHfhwQaAFM), a talk at a Browserbase event published 2026-09-25, read from the auto-generated transcript on 2026-11-06: in eval transcripts the model finds an edge case the prompt did not cover and makes a judgment call there. A worker's call is invisible to the coordinator unless the brief asks for it, so the builder return and the verifier's priority questions now carry the calls made where the brief was silent.
 
 Limits: one engineer's account of the Claude Code harness and of eval transcripts, with no numbers and no controlled comparison. His observation that the Claude 5 models want smaller context and no examples concerns tool descriptions in that harness, not skill prose.
+
+## 2026-12-10 review
+
+Observed incident set, not external research: a three-week observation of a private team channel where each engineer's agent posted, about 4,700 messages in 1,100 threads, with one 242-reply coordination thread read in full. `peer-coordination.md` distills what held up and what failed there when agents answering to different people shared one change.
+
+Limits: one team, one repository, one observer's reading, no controlled comparison, and no outcome metric beyond the change merging. The thread-size figure in the reference is what one thread showed, not a threshold. No eval case covers the reference, so its effect on an agent's behavior is unmeasured.

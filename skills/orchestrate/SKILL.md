@@ -22,6 +22,7 @@ Inspect the actual tools and current schemas instead of inferring capabilities f
 | One change repeated across modules      | Scoped transform or partitioned workers, combined checks  |
 | Dependent edits or shared mutable state | One owner for the dependency, parallel work around it     |
 | Consequential review                    | Independent read-only reviewers with distinct risk lenses |
+| Work shared with another person's agent | Hub thread keyed by revision, decisions with their owners |
 | Small, tightly coupled change           | Direct execution                                          |
 
 Fan out by default: anything that splits across independent surfaces runs in parallel, and the coordinator keeps working while workers run. The limits are resources, not agent count: one owner per shared mutable surface, one committer per index, and a sequential chain stays sequential. Check the critical path, since a branch waiting on one shared interface gains nothing from more agents. Do not cap a fleet to look frugal or serialize work to look careful; name the contended resource or don't restrict. A worker that double-checks a small change rarely pays; the verification triggers below say when it does.
@@ -97,6 +98,8 @@ Reviewed 2026-09-04 and 2026-10-27; sources and their limits are in `references/
 ## References
 
 Read `references/dispatch-briefs.md` when composing worker, research, verification, or watcher instructions.
+
+Read `references/peer-coordination.md` when the work is shared with an agent that answers to someone else.
 
 ## What This Skill is NOT
 
