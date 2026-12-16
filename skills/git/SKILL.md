@@ -39,7 +39,7 @@ When a parent PR squash-merges, its commits vanish from main's ancestry. A plain
 | Parent PR squash-merged                    | `git rebase --onto <new-base> <old-base-sha>`: only your own commits replay                                            |
 | Replay keeps conflicting / branch polluted | Rebuild as main + delta: one `git diff --binary` patch from the backup, applied onto fresh main; prove with range-diff |
 | Pushing fixes to an old branch             | Verify PR open-state first. A squash-merged PR's branch is dead                                                        |
-| Stacked chain                              | Cascade bottom-up with `--onto`, per-level backup, push bottom-first (validators diff against `origin/<base>`)         |
+| Stacked chain                              | `gh stack sync` rebases layers onto what GitHub merged; land via `gh stack merge <top PR> --yes`, not `gh pr merge`    |
 
 ## Pre-Surgery Ref Reality
 
