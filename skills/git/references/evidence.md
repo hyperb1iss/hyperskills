@@ -11,3 +11,7 @@ Moved here from the entrypoint during the library audit so the citations stop lo
 ## 2026-11-11 review
 
 Anthropic's [Fable 5.2 prompting guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2), read 2026-11-11 through the vendor's bundled migration notes, reports that approval rules in a prompt are applied as written, so a rule should name the exact actions it covers; in its testing an unscoped approval rule made the model hold back about half of its routine requests. The force-push row in the anti-pattern table said "only when approved" while the rebase table and the safety rules treat a pinned-lease push to your own branch as routine, so the row now carries the same scope. Vendor testing on simulated tasks, not a measurement of this skill.
+
+## 2026-12-16 review
+
+The stacked-chain row replaced a hand cascade (`--onto` per layer, push bottom-first) with GitHub's native stacks, checked against `gh stack sync --help`, `gh stack merge --help`, and the vendored gh-stack skill from github/gh-stack v0.3.0 on gh 2.106.0. Per that help, `sync` rebases merged parents with `--onto` against the commit GitHub merged and pushes atomically with per-branch leases, and `merge` lands a PR plus every unmerged PR below it in one all-or-nothing operation; the extension's skill states that `gh pr merge` cannot merge a stack. Exit code 9 means stacked PRs are unavailable on the repository; there the squash-merge `--onto` row still applies layer by layer.
