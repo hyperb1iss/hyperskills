@@ -1,7 +1,7 @@
 {
   "name": "hyperskills",
   "version": "3.13.4",
-  "description": "Focused skills for capable coding agents: design exploration, research, planning, implementation, multi-agent coordination, independent review, prose editing, memory, Git, terminal UI, delegated image generation, and demo reels that test the product.",
+  "description": "Focused skills for capable coding agents: design exploration, research, planning, implementation, multi-agent coordination, independent review, prose editing, memory, Git, terminal UI, delegated image generation, demo reels that test the product, and a GitHub year in review.",
   "author": {
     "name": "Stefanie Jane",
     "url": "https://hyperbliss.tech"
@@ -116,6 +116,13 @@
     "agent-on-camera",
     "sandboxed-agent",
     "contact-sheet",
-    "video-verification"
+    "video-verification",
+    "github-wrapped",
+    "year-in-review",
+    "developer-wrapped",
+    "github-pages",
+    "profile-readme",
+    "share-cards",
+    "privacy-redaction"
   ]
 }

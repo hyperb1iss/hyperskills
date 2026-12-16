@@ -1,0 +1,147 @@
+/* github-wrapped player: mechanics only. The story's own <style> comes later and wins. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  background: #000;
+}
+
+/* One fixed 1080x1920 stage, scaled to fit any window. Author every card in these pixels. */
+.story {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  transform-origin: 0 0;
+  transform: scale(var(--gw-scale, 1)) translate(-50%, -50%);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  cursor: pointer;
+}
+.card {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.card.is-active {
+  visibility: visible;
+}
+/* The cover sits out of the sequence; in its own export it takes whatever layout the story gives it. */
+.story:not(.is-cover) > .card[data-cover] {
+  display: none !important;
+}
+
+.gw-progress {
+  position: absolute;
+  z-index: 50;
+  top: 28px;
+  left: 36px;
+  right: 36px;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+.gw-progress i {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--gw-track, rgba(255, 255, 255, 0.28));
+}
+.gw-progress i::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--gw-fill, #fff);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.gw-progress i.is-done::after {
+  transform: scaleX(1);
+}
+.gw-progress i.is-now::after {
+  animation: gw-fill var(--gw-seconds, 6s) linear forwards;
+}
+.story.is-paused .gw-progress i.is-now::after,
+.story.is-paused .card.is-active * {
+  animation-play-state: paused;
+}
+@keyframes gw-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.gw-share {
+  position: absolute;
+  z-index: 51;
+  top: 60px;
+  right: 36px;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--gw-fill, #fff);
+  background: var(--gw-track, rgba(255, 255, 255, 0.18));
+  cursor: pointer;
+}
+.gw-share svg {
+  width: 40px;
+  height: 40px;
+}
+.gw-toast {
+  position: absolute;
+  z-index: 52;
+  left: 50%;
+  bottom: 120px;
+  transform: translateX(-50%);
+  padding: 20px 36px;
+  border-radius: 999px;
+  font: 600 30px/1 system-ui, sans-serif;
+  color: #000;
+  background: #fff;
+}
+
+/* Stills: card exports and reduced motion land every animation on its last frame. */
+html.gw-still .card *,
+html.gw-still .card *::before,
+html.gw-still .card *::after,
+html.gw-still .card::before,
+html.gw-still .card::after,
+html.gw-still .card {
+  animation-duration: 1ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+html.gw-still .gw-progress i.is-now::after {
+  animation: none;
+  transform: scaleX(1);
+}
+html.gw-export .gw-progress,
+html.gw-export .gw-share,
+html.gw-export .gw-toast {
+  display: none;
+}
+html.gw-export .story {
+  cursor: default;
+}
+html.gw-export .story.is-cover {
+  width: 1200px;
+  height: 630px;
+}
+html.gw-export .story.is-cover .card[data-cover] {
+  visibility: visible;
+}
