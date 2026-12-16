@@ -32,6 +32,7 @@ One heavy account (about 33,000 contributions and 5,000 merged pull requests in 
 - Four concurrent workers requesting commit line counts, after several minutes of serial pull request searches, drew a secondary rate limit that also blocked unrelated `gh` calls on the same login for more than ten minutes. The collector now reads no per-commit line counts, paces heavy pages, and waits a minute on that response.
 - With that pacing, the same account's year (5,190 merged pull requests, 12,202 commits read, 925 stars) collected in 16 minutes and 327 requests with no rate limit, while other tools were using the same login. One search page came back truncated and left a one-month gap; a rerun filled it from cache in under five minutes.
 - Chrome's headless screenshot produced exact 1080x1920, 540x960, and 1200x630 images with `--window-size` and `--force-device-scale-factor=1`, using a Playwright `chrome-headless-shell` build.
+- Full Chrome 159 and Edge, in the same headless mode, wrote images of the requested size but laid the page out in a viewport about 87 pixels shorter, so a stage that scaled itself to the window came out framed in black on every side. The size check passed; the first run on a machine without the headless shell caught it through the blank-card case. The exporter now passes the scale to the page, and the selftest checks that a card reaches all four edges of its image.
 
 ## Not verified
 

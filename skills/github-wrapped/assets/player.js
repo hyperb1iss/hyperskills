@@ -6,14 +6,16 @@
  *                                  "cover" is the cover card, "*" is every card
  *   window.wrapped.still      true in card exports and under reduced motion: draw the final frame
  *
- * URL forms: #card-id or #3 opens on a card; ?export=card-id, ?export=3 or ?export=cover
+ * URL forms: #card-id or #3 opens on a card; ?export=card-id, ?export=3 or ?export=cover,
+ * with &scale=0.5 for a half-size image,
  * renders one card with no chrome, for screenshots.
  */
 (() => {
   const root = document.documentElement;
   const data = JSON.parse(document.getElementById("gw-facts").textContent);
   const space = Object.assign({}, data.facts, { profile: data.profile, meta: data.meta, story: data.story || {} });
-  const exportTarget = new URLSearchParams(location.search).get("export");
+  const query = new URLSearchParams(location.search);
+  const exportTarget = query.get("export");
   const exporting = exportTarget !== null;
   const still = exporting || matchMedia("(prefers-reduced-motion: reduce)").matches;
   const hooks = [];
@@ -219,7 +221,9 @@
       } else {
         activate(cards[find(exportTarget)]);
       }
-      fit();
+      // The exporter states the scale. Measuring the window here is wrong in a browser whose
+      // headless viewport is shorter than the screenshot it then takes: the card comes out framed.
+      root.style.setProperty("--gw-scale", Number(query.get("scale")) || 1);
       return;
     }
     controls();

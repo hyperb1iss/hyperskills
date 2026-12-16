@@ -385,6 +385,31 @@ EOF
     '</body></html>' >"$TMP/hook.html"
   expect "build a cover drawn by its hook" 0 "$PY" "$HERE/build.py" "$TMP/hook.html" --facts "$SHARE" --full "$FULL" --out "$TMP/hook/index.html"
   expect "the cover hook runs and the cover keeps its layout" 0 "$PY" "$HERE/cards.py" "$TMP/hook/index.html"
+  # A card fills its image edge to edge at both sizes, whichever browser took the picture. Some
+  # report a headless viewport shorter than the window, which once framed every card in black.
+  printf '%s\n' '<!doctype html><html><head><title>t</title><style>.card{background:#e135ff}' \
+    '.card b{position:absolute;left:400px;top:200px;width:280px;height:200px;background:#111}</style></head><body>' \
+    '<main class="story"><section class="card" id="bleed"><b></b></section>' \
+    '<section class="card" data-cover><b></b></section></main></body></html>' >"$TMP/bleed.html"
+  expect "build a full-bleed card" 0 "$PY" "$HERE/build.py" "$TMP/bleed.html" --facts "$SHARE" --full "$FULL" --out "$TMP/bleed/index.html"
+  expect "export it at both sizes" 0 "$PY" "$HERE/cards.py" "$TMP/bleed/index.html" --embed "$TMP/bleed-kit"
+  if "$PY" - "$HERE" "$TMP" <<'EOF'
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("cards", sys.argv[1] + "/cards.py")
+cards = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cards)
+root = Path(sys.argv[2])
+for name in ("bleed/cards/01-bleed.png", "bleed/cover.png", "bleed-kit/wrapped/01-bleed.png", "bleed-kit/wrapped/cover.png"):
+    rows = list(cards.pixel_rows(root / name))
+    width = cards.png_size(root / name)[0]
+    step = len(rows[0]) // width
+    edge = bytes([0xE1, 0x35, 0xFF]) + (b"\xff" if step == 4 else b"")
+    assert rows[0] == edge * width and rows[-1] == edge * width, f"{name}: top or bottom row is not the card"
+    assert all(row[:step] == edge and row[-step:] == edge for row in rows), f"{name}: a side is not the card"
+    assert any(row != edge * width for row in rows), f"{name}: the block inside did not draw"
+EOF
+  then ok; else bad "exported cards fill their images edge to edge"; fi
   expect "the README kit exports" 0 "$PY" "$HERE/cards.py" "$DIST" --embed "$TMP/embed" --url https://octo-example.github.io/wrapped-2025/
   file_has "snippet links the cover to the page" "$TMP/embed/README-snippet.md" 'href="https://octo-example.github.io/wrapped-2025/"><img src="wrapped/cover.png"'
   file_has "snippet deep-links a card" "$TMP/embed/README-snippet.md" 'wrapped-2025/#hours'

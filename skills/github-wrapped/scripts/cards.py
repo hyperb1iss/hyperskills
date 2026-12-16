@@ -27,7 +27,7 @@ import sys
 import tempfile
 import zlib
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 MAC_APPS = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -98,17 +98,13 @@ def unfilter(kind: int, line: bytes, above: bytes, step: int) -> bytes:
     return bytes(out)
 
 
-def is_flat(path: Path) -> bool:
-    """True when every pixel is one color, which is what a card that never drew looks like.
-
-    Decodes rows until one differs from the first pixel, so a drawn card answers quickly.
-    A PNG layout a browser screenshot never uses is reported as not flat rather than guessed at.
-    """
+def pixel_rows(path: Path) -> Iterator[bytes]:
+    """Decode a PNG row by row. Yields nothing for a layout a browser screenshot never uses."""
     data = path.read_bytes()
     width, height, depth, color, _, _, interlace = struct.unpack(">IIBBBBB", data[16:29])
     step = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
     if depth != 8 or step is None or interlace:
-        return False
+        return
     packed, offset = b"", 8
     while offset < len(data):
         length, kind = struct.unpack(">I4s", data[offset : offset + 8])
@@ -119,7 +115,6 @@ def is_flat(path: Path) -> bool:
     stride = width * step
     still = bytes(stride - step)
     above = bytes(stride)
-    wanted = None
     for row in range(height):
         start = row * (stride + 1)
         kind, line = rows[start], rows[start + 1 : start + 1 + stride]
@@ -134,11 +129,23 @@ def is_flat(path: Path) -> bool:
             current = lead * width
         else:
             current = unfilter(kind, line, above, step)
-        wanted = wanted or current[:step] * width
+        yield current
+        above = current
+
+
+def is_flat(path: Path) -> bool:
+    """True when every pixel is one color, which is what a card that never drew looks like.
+
+    Stops at the first row that differs from the first pixel, so a drawn card answers quickly.
+    An image that cannot be decoded is reported as not flat rather than guessed at.
+    """
+    width = png_size(path)[0]
+    wanted = None
+    for current in pixel_rows(path):
+        wanted = wanted or current[: len(current) // width] * width
         if current != wanted:
             return False
-        above = current
-    return True
+    return wanted is not None
 
 
 def stamp(path: Path) -> None:
@@ -188,7 +195,8 @@ def shoot(browser: str, page: Path, target: str, size: tuple[int, int], out: Pat
         "--no-default-browser-check",
         "--disable-extensions",
         f"--user-data-dir={profile}",
-        f"{page.resolve().as_uri()}?export={target}",
+        # The page is told its scale: a browser's headless viewport is not always the window asked for.
+        f"{page.resolve().as_uri()}?export={target}&scale={size[0] / (1200 if target == 'cover' else 1080):g}",
     ]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=90)

@@ -114,7 +114,7 @@ The embedded data carries no text from a hidden repository, because the collecto
 
 `scripts/cards.py` reads the card list that `build.py` recorded in the page, opens `index.html?export=<id>` for each card and `?export=cover` in a headless browser, and fails on a wrong size or an image that is one flat color (a card that never drew). Every image it writes carries a small mark. Before exporting it removes the marked images an earlier export left in the same folders, so a card that was renamed, dropped, or made private again is not published with a folder that is copied whole. A file without the mark is someone else's: it is never removed, and the export fails when one has the name a card needs.
 
-- A 1080x1920 window gives the full-size card; a 540x960 window gives the half-size README card, because the stage scales to the window.
+- A 1080x1920 window gives the full-size card and a 540x960 window the half-size README card. The exporter tells the page its scale (`&scale=0.5`) instead of letting it measure the window, because full Chrome and Edge report a headless viewport shorter than the screenshot they take.
 - The still is the last frame. Open every image after exporting: look for text that runs off the stage, an element frozen before its entrance, a chart that never drew, and a card whose message needs the motion to make sense.
 - The browser is found automatically (a Playwright Chromium, then Chrome, Chromium, Edge, or Brave); `--browser` or `WRAPPED_BROWSER` overrides it. It runs with a temporary profile and does not touch the person's own.
 
