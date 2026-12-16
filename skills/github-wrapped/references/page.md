@@ -6,7 +6,7 @@ The contract between the story you author and the scripts that build, play, and 
 
 ```text
 wrapped/
-├── data/            year.full.json, year.share.json, .cache/   (local only)
+├── data/            year.full.json, year.share.json, cache     (local only)
 ├── story.html       cards, look, copy, drawing code            (you write this)
 ├── story.json       computed facts, bound as story.<key>       (optional)
 ├── fonts/, img/     local files the story references           (inlined by the build)
@@ -83,23 +83,34 @@ Charts are yours to draw, as inline SVG or canvas, from the same embedded facts.
 
 A display face does most of the design. Put the font file in `fonts/` and reference it with a relative `url()` in `@font-face`; the build inlines it as a data URI. Use a font whose license permits redistribution (the SIL Open Font License does), and subset or pick a single weight when the file is large, since every weight adds its full size to the page. The avatar arrives as `profile.avatar`, already a data URI.
 
+A full font file is often megabytes and base64 adds a third. Subset it to the characters the story uses; this turned a 2.5 MB face into 30 KB:
+
+```bash
+uvx --from 'fonttools[woff]' pyftsubset Face-ExtraBold.ttf --flavor=woff2 --layout-features='*' \
+  --unicodes='U+0020-007E,U+00A0,U+2019,U+201C,U+201D,U+2026' --output-file=fonts/face-extrabold.woff2
+```
+
+Add any other character the copy or a quoted headline uses, or it falls back to another face mid-word.
+
 ## What the build checks
 
 `scripts/build.py` writes nothing unless all of these hold.
 
-| Check          | Fails when                                                                      | Fix                                                                                                                     |
-| -------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Shareable data | `--facts` is not `year.share.json`                                              | Pass the share file                                                                                                     |
-| Private terms  | A hidden repository, owner, person, or exact title appears anywhere in the page | Remove it; or `--name-private` and `--rederive` if the person named it; `--allow` only for a coincidental ordinary word |
-| Bindings       | A `data-fact` path has no value, or names a list                                | Correct the path against [data.md](data.md); bind one entry by index                                                    |
-| Network        | A script, stylesheet, image, font, or `@import` points at a URL                 | Bring the file local; inline scripts and styles                                                                         |
-| Structure      | No story, no cards, a card without an id, duplicate ids, two covers             | Fix the markup                                                                                                          |
+| Check          | Fails when                                                                                                                 | Fix                                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Shareable data | `--facts` is not `year.share.json`                                                                                         | Pass the share file                                                                                                     |
+| Private terms  | A term from the full file's `private_terms` appears as a whole word                                                        | Remove it; or `--name-private` and `--rederive` if the person named it; `--allow` only for a coincidental ordinary word |
+| Bindings       | A `data-fact` path has no value or names a list; a `data-fact-src` is not an embedded image                                | Correct the path against [data.md](data.md); bind one entry by index, counting from 0                                   |
+| Network        | A script, stylesheet, image, font, or `@import` points at a URL; a `srcset`; a local file that could not be inlined        | Bring the file local, reference it as `src="file"` in double quotes; inline scripts and styles                          |
+| Structure      | No story, no cards, duplicate ids, two covers, a card id that is not lowercase letters, digits, and hyphens, or is `cover` | Fix the markup                                                                                                          |
 
-It also prints `review` lines: numbers typed by hand in card text, a missing cover, a missing `--base-url`. Check each hand-typed number against the full file, or move it into `story.json`.
+It also prints `review` lines: numbers typed by hand in card text, every place an `--allow`ed term appears, a missing cover, a missing `--base-url`. Check each hand-typed number against the full file, or move it into `story.json`.
+
+The embedded data cannot contain private text, because the collector removed it. The private-terms check is the backstop for what you type. It covers hidden repositories as `owner/name`, their names of four characters or more, their owners, people who appear only in private work, and private titles, headlines, and descriptions of twelve characters or more, matched without regard to case in the source, with entities decoded, and in the visible text with tags removed. It does not catch a paraphrase, a nickname, a customer mentioned only inside a longer title, a short name such as `v2` written alone, or text drawn by a script at run time. Those are yours to keep off the page.
 
 ## Export
 
-`scripts/cards.py` opens `index.html?export=<id>` for each card and `?export=cover`, in a headless browser, and verifies each image's dimensions.
+`scripts/cards.py` reads the card list that `build.py` recorded in the page, opens `index.html?export=<id>` for each card and `?export=cover` in a headless browser, and fails on a wrong size or an image that is one flat color (a card that never drew). Before exporting it removes the card images, cover, and GIF an earlier export left in the same folders, so a card that was renamed, dropped, or made private again is not published with a folder that is copied whole.
 
 - A 1080x1920 window gives the full-size card; a 540x960 window gives the half-size README card, because the stage scales to the window.
 - The still is the last frame. Open every image after exporting: look for text that runs off the stage, an element frozen before its entrance, a chart that never drew, and a card whose message needs the motion to make sense.
@@ -107,4 +118,4 @@ It also prints `review` lines: numbers typed by hand in card text, a missing cov
 
 ## Play behavior to verify
 
-Open the built file in a real browser at phone width before sharing it. Tap the right side to advance and the left third to go back, swipe, hold to pause, and press the arrow keys and the space bar. Load `#<id>` to open on a card. The share button offers the card's image when the page is hosted beside `cards/`, and the link otherwise.
+Open the built file in a real browser at phone width before sharing it. Tap the right side to advance and the left third to go back, swipe, hold to pause, and press the arrow keys and the space bar. Load `#<id>` to open on a card. With reduced motion turned on, numbers appear at their final value and nothing advances by itself: the viewer taps through. The share button offers the card's image when the page is hosted beside `cards/`, and the link otherwise.

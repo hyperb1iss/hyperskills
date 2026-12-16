@@ -25,6 +25,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 from typing import Optional
 
@@ -43,7 +44,8 @@ ON_PATH = [
     "microsoft-edge",
     "brave-browser",
 ]
-CARD = re.compile(r"<section\b[^>]*\bclass=\"[^\"]*\bcard\b[^\"]*\"[^>]*>", re.I)
+MANIFEST = re.compile(r'<meta name="gw-(cards|cover)" content="([^"]*)">')
+OWN_OUTPUT = re.compile(r"\d\d-[a-z][a-z0-9-]*\.png|cover\.png|wrapped\.gif")
 
 
 def find_browser(explicit: Optional[str]) -> Optional[str]:
@@ -74,6 +76,35 @@ def png_size(path: Path) -> tuple[int, int]:
     return struct.unpack(">II", header[16:24])
 
 
+def is_flat(path: Path) -> bool:
+    """True when the image is one flat color, which is what a card that never drew looks like.
+
+    Reads the PNG's filtered scanlines without decoding pixels: a flat image has only a
+    handful of distinct rows, whichever filter the encoder chose.
+    """
+    data = path.read_bytes()
+    width, height = struct.unpack(">II", data[16:24])
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(data[25], 4)
+    stride = 1 + width * channels * max(1, data[24] // 8)
+    packed, offset = b"", 8
+    while offset < len(data):
+        length, kind = struct.unpack(">I4s", data[offset : offset + 8])
+        if kind == b"IDAT":
+            packed += data[offset + 8 : offset + 8 + length]
+        offset += 12 + length
+    rows = zlib.decompress(packed)
+    return len({rows[row * stride : (row + 1) * stride] for row in range(height)}) <= 4
+
+
+def sweep(directory: Path) -> None:
+    """Remove images an earlier export left here, so a card that was renamed, dropped, or
+    made private again cannot ride along in a folder that gets published whole."""
+    if directory.is_dir():
+        for stale in directory.iterdir():
+            if OWN_OUTPUT.fullmatch(stale.name):
+                stale.unlink()
+
+
 def shoot(browser: str, page: Path, target: str, size: tuple[int, int], out: Path, profile: str) -> Optional[str]:
     """Screenshot one export view. Returns an error message, or None when the image is right."""
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -97,16 +128,19 @@ def shoot(browser: str, page: Path, target: str, size: tuple[int, int], out: Pat
         result = subprocess.run(command, capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired:
         return f"{out.name}: the browser did not finish within 90s"
-    if not out.exists():
-        return f"{out.name}: no screenshot written ({(result.stderr or '').strip()[-200:]})"
+    if result.returncode != 0 or not out.exists():
+        return f"{out.name}: the browser exited {result.returncode} ({(result.stderr or '').strip()[-200:]})"
     try:
         got = png_size(out)
     except (OSError, ValueError) as error:
         return f"{out.name}: {error}"
     if got != size:
         return f"{out.name}: expected {size[0]}x{size[1]}, got {got[0]}x{got[1]}"
-    if out.stat().st_size < 4000:
-        return f"{out.name}: only {out.stat().st_size} bytes, the card is probably blank"
+    try:
+        if is_flat(out):
+            return f"{out.name}: the image is one flat color; the card did not draw"
+    except (zlib.error, struct.error, IndexError) as error:
+        return f"{out.name}: unreadable PNG ({error})"
     return None
 
 
@@ -126,17 +160,12 @@ def main() -> int:
         print(f"no such page: {args.page}", file=sys.stderr)
         return 4
     text = args.page.read_text(encoding="utf-8")
-    markup = re.sub(r"<!--.*?-->|<script\b.*?</script>|<style\b.*?</style>", "", text, flags=re.S | re.I)
-    ids, cover = [], False
-    for tag in CARD.findall(markup):
-        if "data-cover" in tag:
-            cover = True
-            continue
-        match = re.search(r'\bid="([^"]+)"', tag)
-        if match:
-            ids.append(match.group(1))
+    # build.py records the cards it parsed, so this script never has to re-read the markup.
+    manifest = dict(MANIFEST.findall(text))
+    ids = [name for name in manifest.get("cards", "").split(",") if name]
+    cover = manifest.get("cover") == "yes"
     if not ids:
-        print("no cards with ids found; build the page with build.py first", file=sys.stderr)
+        print("no card list found in the page; build it with build.py first", file=sys.stderr)
         return 4
     browser = find_browser(args.browser)
     if not browser:
@@ -156,6 +185,12 @@ def main() -> int:
     names = [f"{index + 1:02d}-{name}.png" for index, name in enumerate(ids)]
     problems: list[str] = []
     written: list[str] = []
+    sweep(out)
+    stale_cover = args.page.parent / "cover.png"
+    if stale_cover.exists():
+        stale_cover.unlink()
+    if args.embed:
+        sweep(args.embed / "wrapped")
     with tempfile.TemporaryDirectory(prefix="wrapped-browser-") as profile:
         jobs = [(name, (1080, 1920), out / file) for name, file in zip(ids, names)]
         if cover:

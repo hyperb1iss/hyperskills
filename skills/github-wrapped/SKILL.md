@@ -40,7 +40,7 @@ Each stage has an exit check. Go back a stage when one fails.
 A token with `repo` scope reads private titles, customers, and codenames, and a shared page publishes everything in its source, shown or not. So the split happens in the data, before any design.
 
 - `year.full.json` is for you to read. Never embed, upload, or quote it. `year.share.json` is the only data a page may carry, and `build.py` rejects anything else.
-- Private work may decide what the story is about ("autumn belonged to one private repository"). It never supplies words: no names, customers, codenames, or reworded titles. The leak check matches exact strings, so a paraphrase is yours to catch.
+- Private work may decide what the story is about ("autumn belonged to one private repository"). It never supplies words: no names, customers, codenames, or reworded titles. The shareable data cannot contain them; the build's check on your copy matches exact names and titles, so a paraphrase, a nickname, or a customer named inside a longer title is yours to catch ([references/page.md](references/page.md) lists what it covers).
 - Pass `--name-private` only for repositories the person named in this conversation. An employer's repositories stay aliased unless the person says otherwise, even when they dominate the year.
 - Your own memory of working with this person (sessions, notes, local history) is private the same way. Use it for voice and for choosing what mattered; a detail that exists only there goes on a card when the person asks for it.
 - `--allow TERM` is for a private term that is also an ordinary word on the page. Say which terms were allowed when you report the build.
@@ -79,7 +79,7 @@ House taste:
 | A private link        | The host's page-publishing tool when it has one; the single file is all it needs                           |
 | On the profile README | `scripts/cards.py --embed`, then copy the kit into the `LOGIN/LOGIN` repository                            |
 
-Building and exporting are local. Publishing follows the request: asked to make a wrapped, finish at the files and give the publish commands; asked to publish or share it, publish. A Pages site is public even when its repository is private, so name what becomes public before it does.
+Building and exporting are local. Publishing follows the request. Asked to make a wrapped, or to make it shareable, finish at the files and offer the routes above with their commands. Asked for a specific destination ("put it on Pages", "add it to my profile README"), do that one. A Pages site is public even when its repository is private, so name what becomes public before it does.
 
 ## Commands
 

@@ -18,7 +18,7 @@ The address is known before anything is pushed, so build with it first: link pre
 SITE=wrapped-2026
 LOGIN=$(gh api user --jq .login)
 scripts/build.py wrapped/story.html --facts wrapped/data/year.share.json --full wrapped/data/year.full.json \
-  --out wrapped/dist/index.html --base-url "https://$LOGIN.github.io/$SITE/"
+  --extra wrapped/story.json --out wrapped/dist/index.html --base-url "https://$LOGIN.github.io/$SITE/"
 scripts/cards.py wrapped/dist/index.html                 # writes dist/cover.png, which og:image points at
 
 cd wrapped/dist
@@ -33,7 +33,8 @@ gh api "repos/$LOGIN/$SITE/pages" --jq '.status, .html_url'   # wait for "built"
 - A Pages site is reachable by anyone even when its repository is private, and Pages on a private repository needs a paid plan. A public repository is the plain choice.
 - `.nojekyll` skips the Jekyll build, which would otherwise ignore paths that begin with an underscore or a dot.
 - After the first deploy, open the address in a private window and paste it into a chat with yourself to see the unfurl. A preview cached before the image existed can stay stale for a while on some services.
-- To update, rebuild, export again, commit, and push. The address does not change.
+- To update, rebuild, export again, then `git add -A`, commit, and push. The export removes images from earlier runs, and `git add -A` carries those removals, so the site never keeps a card the new page dropped. The address does not change.
+- Drop `--extra` when the story has no `story.json`.
 
 On an account whose profile site already exists (`LOGIN.github.io`), a project site still lives at `/SITE/`; a root-relative image path would resolve against the profile site instead, which is why the build writes absolute URLs.
 
@@ -52,9 +53,9 @@ scripts/cards.py wrapped/dist/index.html --embed wrapped/embed --url "https://LO
 
 The kit is `embed/wrapped/` (the cover at 1200x630, each card at 540x960, and `wrapped.gif` with `--gif`) and `embed/README-snippet.md`. The snippet shows the cover full width, then either the animated GIF or a row of the first five cards, each linked to its card on the page.
 
-To place it, copy `embed/wrapped/` into the profile repository beside its README and paste the snippet where the person wants it. The image paths are relative, so the folder and the README must sit together. Editing a profile README changes a public page: do it when asked, on a branch or directly as the person prefers, and leave the rest of their README alone.
+To place it, replace the `wrapped/` folder in the profile repository with `embed/wrapped/` (delete the old folder first, so images from an earlier version do not stay published) and paste the snippet where the person wants it. The image paths are relative, so the folder and the README must sit together. Editing a profile README changes a public page: do it when asked, on a branch or directly as the person prefers, and leave the rest of their README alone.
 
 - Without `--url`, the images do not link anywhere. Publish the page first when a link is wanted.
 - The GIF needs ffmpeg and is limited to 128 colors at 432 pixels wide to stay small. A design that depends on smooth gradients bands in it; the row of cards is the better choice then.
 - Check the size of `embed/wrapped/` before committing it. A dozen half-size cards is normally a few megabytes at most; a photographic background can push it far higher.
-- Next year's wrapped should replace the folder, not sit beside it, unless the person wants an archive.
+- Next year's wrapped replaces the folder. To keep an archive, rename the old folder for its year and update the old snippet's paths.

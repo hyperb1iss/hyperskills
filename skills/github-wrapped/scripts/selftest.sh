@@ -65,11 +65,36 @@ FULL="$DATA/year.full.json"
 STORY="$SKILL/assets/story.html"
 
 # ---- collect: derivation and redaction, no network ---------------------------
-expect "rederive the fixture" 0 "$PY" "$HERE/collect.py" --rederive --tz UTC --out "$DATA"
+expect "rederive the fixture" 0 "$PY" "$HERE/collect.py" --rederive --out "$DATA"
 contains "summary names the leak list" "terms on the leak list"
-for secret in payments-core acme-corp Globex quiet-colleague '"number": 733'; do
+file_has "a rederive keeps the zone the data was collected in" "$SHARE" '"time_zone": "UTC"'
+# Names, owners, titles, numbers, people, a co-author, an odd commit prefix, a description,
+# a commit id, and the detail of a failed query: none of a private repository's text survives.
+for secret in payments-core acme-corp Globex quiet-colleague '"number": 733' Priya hunderbird 'Internal ledger' e1b2c3d4e5 'timed out'; do
   file_lacks "share file hides $secret" "$SHARE" "$secret"
 done
+file_has "the gap is still reported, without the name" "$SHARE" "commit history for one repository not collected"
+file_has "the full file keeps the gap's detail" "$FULL" "acme-corp/payments-core: timed out"
+file_has "a private co-author is on the leak list" "$FULL" '"Priya Confidential"'
+file_has "private commits still count as co-authored" "$SHARE" '"coauthored_share": 0.5'
+file_has "a merge one second under the hour counts as under an hour" "$SHARE" '"under_an_hour_share": 0.6'
+
+# One stale record calling the private repository public must not unhide it.
+STALE="$TMP/stale"
+mkdir -p "$STALE"
+"$PY" - "$HERE/fixtures/year.full.json" "$STALE/year.full.json" <<'EOF'
+import json, sys
+data = json.load(open(sys.argv[1]))
+data["raw"]["issues"].append({"repo": "acme-corp/payments-core", "private": False, "title": "An old public issue",
+                              "url": "https://github.com/acme-corp/payments-core/issues/1",
+                              "createdAt": "2025-02-02T00:00:00Z", "comments": 0})
+del data["raw"]["reviews"][0]["private"]
+data["raw"]["reviews"][0]["repo"] = "octo-example/flagless"
+json.dump(data, open(sys.argv[2], "w"))
+EOF
+expect "rederive with conflicting and missing flags" 0 "$PY" "$HERE/collect.py" --rederive --out "$STALE"
+file_lacks "a conflicting public record does not unhide the repository" "$STALE/year.share.json" "payments-core"
+file_lacks "a record with no privacy flag is hidden" "$STALE/year.share.json" "flagless"
 file_has "share file aliases the private repository" "$SHARE" "private repo 1"
 file_has "share file keeps public names" "$SHARE" "octo-example/lanterns"
 file_has "private totals survive as counts" "$SHARE" '"merged_private": 1'
@@ -93,13 +118,27 @@ file_has "page embeds the facts" "$DIST" 'id="gw-facts"'
 file_has "page embeds the player" "$DIST" 'id="gw-player-js"'
 file_has "preview image is absolute" "$DIST" 'og:image" content="https://octo-example.github.io/wrapped-2025/cover.png"'
 file_lacks "built page has no private name" "$DIST" "payments-core"
+if "$PY" - "$DIST" <<'EOF'
+import json, re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+blob = re.search(r'<script type="application/json" id="gw-facts">(.*?)</script>', page, re.S).group(1)
+facts = json.loads(blob)
+titles = [pr["title"] for pr in facts["facts"]["prs"]["fastest"]]
+assert any("<!-- comments -->" in (title or "") for title in titles), titles
+EOF
+then ok; else bad "a title with <!-- and </script> survives embedding as valid JSON"; fi
 
 sed 's|contributions</p>|contributions, mostly on payments-core</p>|' "$STORY" >"$TMP/leaky.html"
 expect "a private name in copy fails the build" 1 "$PY" "$HERE/build.py" "$TMP/leaky.html" --facts "$SHARE" --full "$FULL" --out "$TMP/leak/index.html"
 contains "the leak is named" 'private term "payments-core"'
 absent "a failed build writes nothing" "$TMP/leak/index.html"
+sed 's|contributions</p>|contributions, mostly on pay\&#109;ents-core</p>|' "$STORY" >"$TMP/entity.html"
+expect "a private name spelled with an entity fails" 1 "$PY" "$HERE/build.py" "$TMP/entity.html" --facts "$SHARE" --full "$FULL" --out "$TMP/entity/index.html"
+sed 's|contributions</p>|contributions, mostly on payments-<b>core</b></p>|' "$STORY" >"$TMP/split.html"
+expect "a private name split across tags fails" 1 "$PY" "$HERE/build.py" "$TMP/split.html" --facts "$SHARE" --full "$FULL" --out "$TMP/split/index.html"
 expect "an allowed term passes, on the record" 0 "$PY" "$HERE/build.py" "$TMP/leaky.html" --facts "$SHARE" --full "$FULL" --out "$TMP/allowed/index.html" --allow payments-core
 contains "the waiver is reported" "1 allowed by hand"
+contains "and every place it applies is shown" 'allowed private term "payments-core" appears here'
 
 expect "the full file cannot be embedded" 1 "$PY" "$HERE/build.py" "$STORY" --facts "$FULL" --full "$FULL" --out "$TMP/full/index.html"
 contains "the wrong data file is named" "not the shareable file"
@@ -108,6 +147,12 @@ absent "embedding the full file writes nothing" "$TMP/full/index.html"
 sed 's|data-fact="totals.contributions"></span></p>|data-fact="totals.nope"></span></p>|' "$STORY" >"$TMP/unbound.html"
 expect "an unresolved fact fails the build" 1 "$PY" "$HERE/build.py" "$TMP/unbound.html" --facts "$SHARE" --full "$FULL" --out "$TMP/unbound/index.html"
 contains "the path is named" 'data-fact "totals.nope" has no value'
+
+sed 's|data-fact="totals.contributions"></span></p>|data-fact="prs.biggest.-1.additions"></span></p>|' "$STORY" >"$TMP/negative.html"
+expect "a negative list index fails the build" 1 "$PY" "$HERE/build.py" "$TMP/negative.html" --facts "$SHARE" --full "$FULL" --out "$TMP/negative/index.html"
+sed 's|id="hours"|id="cover"|' "$STORY" >"$TMP/reserved.html"
+expect "a card named cover fails the build" 1 "$PY" "$HERE/build.py" "$TMP/reserved.html" --facts "$SHARE" --full "$FULL" --out "$TMP/reserved/index.html"
+contains "the reserved id is named" 'card id "cover"'
 
 sed 's|</body>|<script src="https://cdn.example.com/x.js"></script></body>|' "$STORY" >"$TMP/remote.html"
 expect "a network script fails the build" 1 "$PY" "$HERE/build.py" "$TMP/remote.html" --facts "$SHARE" --full "$FULL" --out "$TMP/remote/index.html"
@@ -124,6 +169,9 @@ expect "computed facts bind through --extra" 0 "$PY" "$HERE/build.py" "$TMP/extr
 expect "a missing story file is bad input" 4 "$PY" "$HERE/build.py" "$TMP/nope.html" --facts "$SHARE" --full "$FULL" --out "$TMP/x/index.html"
 
 # ---- cards: real screenshots when a browser exists ------------------------------
+mkdir -p "$TMP/dist/cards"
+: >"$TMP/dist/cards/09-retired.png"
+: >"$TMP/dist/cards/notes.txt"
 "$PY" "$HERE/cards.py" "$DIST" --json >"$TMP/cards.out" 2>&1
 code=$?
 if [ "$code" = 3 ]; then
@@ -147,6 +195,13 @@ print("ok" if not bad else "wrong: " + ", ".join(bad))
 EOF
   )
   if [ "$sizes" = ok ]; then ok; else bad "card sizes ($sizes)"; fi
+  absent "an image from an earlier export is removed" "$TMP/dist/cards/09-retired.png"
+  if [ -e "$TMP/dist/cards/notes.txt" ]; then ok; else bad "a file the exporter did not write was removed"; fi
+  printf '%s\n' '<!doctype html><html><head><title>t</title><style>.card{background:#111}</style></head><body>' \
+    '<main class="story"><section class="card" id="empty"></section></main></body></html>' >"$TMP/blank.html"
+  expect "build a card that draws nothing" 0 "$PY" "$HERE/build.py" "$TMP/blank.html" --facts "$SHARE" --full "$FULL" --out "$TMP/blank/index.html"
+  expect "a blank card fails the export" 1 "$PY" "$HERE/cards.py" "$TMP/blank/index.html"
+  contains "the blank card is named" "one flat color"
   expect "the README kit exports" 0 "$PY" "$HERE/cards.py" "$DIST" --embed "$TMP/embed" --url https://octo-example.github.io/wrapped-2025/
   file_has "snippet links the cover to the page" "$TMP/embed/README-snippet.md" 'href="https://octo-example.github.io/wrapped-2025/"><img src="wrapped/cover.png"'
   file_has "snippet deep-links a card" "$TMP/embed/README-snippet.md" 'wrapped-2025/#hours'

@@ -116,6 +116,8 @@ body {
 html.gw-still .card *,
 html.gw-still .card *::before,
 html.gw-still .card *::after,
+html.gw-still .card::before,
+html.gw-still .card::after,
 html.gw-still .card {
   animation-duration: 1ms !important;
   animation-delay: 0s !important;

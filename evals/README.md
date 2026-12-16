@@ -107,8 +107,10 @@ The method follows [Anthropic's agent evaluation guidance](https://www.anthropic
 
 The skill's selftest (`skills/github-wrapped/scripts/selftest.sh`, run by `make test`) uses an invented year with one private repository and makes no GitHub call:
 
-- The shareable data carries the private repository as an alias with its counts, and none of its name, owner, pull request titles, pull request numbers, or reviewers; naming it with `--name-private` restores it.
-- A page whose copy names the private repository fails the build with the term quoted and writes no file; an explicit `--allow` builds it and reports the waiver.
-- The full data file is refused as embeddable data, an unresolved `data-fact` path is named, and a network script or CSS image fails the build.
+- The shareable data carries the private repository as an alias with its counts, and none of its name, owner, titles, numbers, commit ids, description, reviewers, co-author, odd commit prefix, or the detail of a failed query; naming it with `--name-private` restores it.
+- A stale record that calls the private repository public does not unhide it, and a record with no privacy flag is hidden.
+- A page whose copy names the private repository fails the build with the term quoted and writes no file, whether the name is written plainly, with an HTML entity, or split across tags; an explicit `--allow` builds it and reports every place the waiver applies.
+- The full data file is refused as embeddable data; an unresolved or negative `data-fact` path, a card named `cover`, and a network script or CSS image each fail the build.
+- A public title containing a comment opener and a closing script tag is embedded as valid JSON.
 - A number typed by hand builds and is listed for review; a computed fact binds through `--extra`.
-- When a Chromium-family browser is found, cards export at exactly 1080x1920, the cover at 1200x630, and the README kit links its images to the hosted page.
+- When a Chromium-family browser is found, cards export at exactly 1080x1920 and the cover at 1200x630, an image left by an earlier export is removed while an unrelated file stays, a card that draws nothing fails the export, and the README kit links its images to the hosted page.

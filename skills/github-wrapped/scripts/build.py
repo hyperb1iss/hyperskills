@@ -51,6 +51,7 @@ class Story(HTMLParser):
         self.stack: list[dict] = []
         self.cards: list[dict] = []
         self.bindings: list[tuple[str, str, Optional[str]]] = []  # (card, path, format)
+        self.sources: list[tuple[str, str]] = []  # (card, path) for data-fact-src
         self.loads: list[tuple[str, str, str]] = []  # (tag, attribute, url)
         self.styles: list[str] = []
         self.ids: list[str] = []
@@ -87,15 +88,14 @@ class Story(HTMLParser):
             self.bindings.append((where, attr["data-fact"] or "", attr.get("data-format")))
             frame["quiet"] = True
         if "data-fact-src" in attr:
-            self.bindings.append((where, attr["data-fact-src"] or "", "text"))
+            self.sources.append((where, attr["data-fact-src"] or ""))
         if tag == "meta" and attr.get("name") == "description":
             self.description = attr.get("content") or ""
         for name in ("src", "href", "poster", "data"):
             if attr.get(name) and not (tag == "a" and name == "href"):
                 self.loads.append((tag, name, attr[name]))
         if attr.get("srcset"):
-            for part in attr["srcset"].split(","):
-                self.loads.append((tag, "srcset", part.strip().split(" ")[0]))
+            self.loads.append((tag, "srcset", attr["srcset"]))
         if attr.get("style"):
             self.styles.append(attr["style"])
         if push:
@@ -126,10 +126,10 @@ def resolve(space: dict, path: str) -> Any:
     value: Any = space
     for key in path.split("."):
         if isinstance(value, list):
-            try:
-                value = value[int(key)]
-            except (ValueError, IndexError):
+            # Digits only: Python would accept -1, the player's JavaScript would not.
+            if not key.isdigit() or int(key) >= len(value):
                 return None
+            value = value[int(key)]
         elif isinstance(value, dict):
             value = value.get(key)
         else:
@@ -144,24 +144,32 @@ def data_uri(path: Path) -> str:
     return f"data:{kind};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
 
 
-def find_leaks(page: str, terms: list[str], allowed: set[str]) -> list[tuple[str, str]]:
-    """Private terms that appear in the page as whole words, with a little context.
+def find_leaks(views: list[str], terms: list[str], allowed: set[str]) -> tuple[list, list]:
+    """Find private terms as whole words in any view of the page.
 
-    Inlined images and fonts are skipped: base64 is not readable text, and a short term
-    would match inside it by chance.
+    Returns (leaks, waived): each a list of (term, context). Inlined images and fonts are
+    skipped: base64 is not readable text, and a short term would match inside it by chance.
     """
-    page = BASE64.sub("data:", page)
-    lowered = page.lower()
-    leaks = []
+    texts = [(BASE64.sub("data:", view), BASE64.sub("data:", view).lower()) for view in views]
+    leaks, waived = [], []
     for term in terms:
-        needle = term.lower().strip()
-        if not needle or needle in allowed or needle not in lowered:
+        needle = " ".join(term.lower().split())
+        if not needle:
             continue
-        match = re.search(r"(?<![a-z0-9_])" + re.escape(needle) + r"(?![a-z0-9_])", lowered)
-        if match:
-            start, end = max(0, match.start() - 40), min(len(page), match.end() + 40)
-            leaks.append((term, " ".join(page[start:end].split())))
-    return leaks
+        pattern = None
+        for text, lowered in texts:
+            if needle not in lowered:
+                continue
+            pattern = pattern or re.compile(r"(?<![a-z0-9_])" + re.escape(needle) + r"(?![a-z0-9_])")
+            hits = list(pattern.finditer(lowered))
+            if not hits:
+                continue
+            bucket = waived if needle in allowed else leaks
+            for hit in hits[: 5 if needle in allowed else 1]:
+                start, end = max(0, hit.start() - 40), min(len(text), hit.end() + 40)
+                bucket.append((term, " ".join(text[start:end].split())))
+            break
+    return leaks, waived
 
 
 def main() -> int:
@@ -213,6 +221,9 @@ def main() -> int:
         if not card["id"]:
             errors.append('every card needs an id (it names the card image and the deep link)')
             break
+        # The id becomes a file name, a URL fragment, and an export target; "cover" is the cover's.
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", card["id"]) or card["id"] == "cover":
+            errors.append(f'card id "{card["id"]}" must be lowercase letters, digits, and hyphens, and not "cover"')
     duplicates = sorted({name for name in story.ids if story.ids.count(name) > 1})
     if duplicates:
         errors.append(f"duplicate ids: {', '.join(duplicates)}")
@@ -231,6 +242,10 @@ def main() -> int:
             errors.append(f"{where}: data-fact \"{path}\" is not a single value")
         if name and name not in FORMATS:
             errors.append(f"{where}: unknown data-format \"{name}\"")
+    for where, path in story.sources:
+        value = resolve(space, path)
+        if not isinstance(value, str) or not value.startswith("data:"):
+            errors.append(f'data-fact-src "{path}" must resolve to an embedded data: image, such as profile.avatar')
 
     # Resources: remote ones fail the build, local images and fonts are inlined.
     base = args.story.resolve().parent
@@ -257,9 +272,15 @@ def main() -> int:
         if tag in ("script", "iframe", "object", "embed") or (tag == "link" and not url.lower().endswith((".png", ".svg", ".ico"))):
             errors.append(f"<{tag} {name}=\"{url}\"> is a separate resource; inline scripts and styles in the page")
             continue
+        if name == "srcset":
+            errors.append(f"<{tag} srcset> cannot be inlined; give the image one src")
+            continue
         replacement = inline(url, f"<{tag} {name}>")
         if replacement:
-            page = page.replace(f'{name}="{url}"', f'{name}="{replacement}"')
+            written = f'{name}="{url}"'
+            if written not in page:
+                errors.append(f"<{tag} {name}> could not be inlined: write it as {name}=\"{url}\" in double quotes")
+            page = page.replace(written, f'{name}="{replacement}"')
     for sheet in story.styles:
         for match in CSS_URL.finditer(sheet):
             url = match.group(2).strip()
@@ -301,7 +322,11 @@ def main() -> int:
     if not story.description:
         head.append(f'<meta name="description" content="{html.escape(description, quote=True)}">')
     embedded = {"meta": share.get("meta", {}), "profile": share.get("profile", {}), "facts": share.get("facts", {}), "story": extra}
-    blob = json.dumps(embedded, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/").replace("<!--", "<\\!--")
+    plain = json.dumps(embedded, ensure_ascii=False, separators=(",", ":"))
+    # Inside a <script>, "<" could close the element or open a comment; a JSON unicode escape cannot.
+    blob = plain.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    head.append(f'<meta name="gw-cards" content="{",".join(card["id"] for card in cards)}">')
+    head.append(f'<meta name="gw-cover" content="{"yes" if covers else "no"}">')
     player_css = (ASSETS / "player.css").read_text(encoding="utf-8")
     player_js = (ASSETS / "player.js").read_text(encoding="utf-8")
     opening = re.search(r"<head[^>]*>", page, re.I)
@@ -313,10 +338,16 @@ def main() -> int:
         tail = f'<script type="application/json" id="gw-facts">{blob}</script>\n<script id="gw-player-js">\n{player_js}</script>\n'
         page = page[: opening.end()] + top + page[opening.end() : closing.start()] + tail + page[closing.start() :]
 
-    allowed = {term.lower().strip() for term in args.allow}
-    leaks = find_leaks(page, full.get("private_terms", []), allowed)
+    # Scan what was authored and what is embedded, as written, with entities decoded, and as the
+    # visible text with tags removed, so a term is found however the markup spells it.
+    allowed = {" ".join(term.lower().split()) for term in args.allow}
+    authored = source + "\n" + plain
+    visible = html.unescape(re.sub(r"<[^>]*>", "", source))
+    leaks, waived = find_leaks([authored, html.unescape(authored), visible], full.get("private_terms", []), allowed)
     for term, context in leaks:
         errors.append(f'private term "{term}" appears in the page: …{context}…')
+    for term, context in waived:
+        review.append(f'allowed private term "{term}" appears here: …{context}…')
 
     receipt = {
         "ok": not errors,

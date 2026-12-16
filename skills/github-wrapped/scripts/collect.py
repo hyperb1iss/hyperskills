@@ -57,18 +57,20 @@ WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 CONVENTIONAL = re.compile(r"^(\w+)(?:\(([^)]*)\))?!?:\s")
 COAUTHOR = re.compile(r"^co-authored-by:\s*(.+?)\s*(?:<[^>]*>)?\s*$", re.I | re.M)
 
-_gaps: list[str] = []
+_gaps: list[tuple[str, str]] = []  # (what a shared page may say, the detail kept in the full file)
 _gap_lock = threading.Lock()
 _requests = 0
 _zone_header = "UTC"
 _started = time.monotonic()
 
 
-def gap(message: str) -> None:
+def gap(message: str, detail: str = "") -> None:
+    """Record a shortfall. `message` reaches the shareable file, so it names no repository or person;
+    names and raw error text go in `detail`, which stays in the full file."""
     with _gap_lock:
-        if message not in _gaps:
-            _gaps.append(message)
-    say(f"  gap: {message}")
+        if (message, detail) not in _gaps:
+            _gaps.append((message, detail))
+    say(f"  gap: {message}" + (f" ({detail})" if detail else ""))
 
 
 def say(message: str) -> None:
@@ -86,28 +88,35 @@ def gql(query: str, variables: Optional[dict] = None, attempts: int = 4) -> dict
     last = ""
     for attempt in range(attempts):
         _requests += 1
-        proc = subprocess.run(
-            ["gh", "api", "graphql", "-H", f"Time-Zone: {_zone_header}", "--input", "-"],
-            input=body,
-            capture_output=True,
-            text=True,
-        )
+        try:
+            proc = subprocess.run(
+                ["gh", "api", "graphql", "-H", f"Time-Zone: {_zone_header}", "--input", "-"],
+                input=body,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            out, err = proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired:
+            out, err = "", "timed out waiting for gh"
         payload: Any = None
         try:
-            payload = json.loads(proc.stdout) if proc.stdout.strip() else None
+            payload = json.loads(out) if out.strip() else None
         except json.JSONDecodeError:
             payload = None
+            err = err or "unexpected end of JSON input"
         errors = (payload or {}).get("errors") if isinstance(payload, dict) else None
         data = (payload or {}).get("data") if isinstance(payload, dict) else None
-        last = (proc.stderr or "").strip() or json.dumps(errors)[:400]
+        last = (err or "").strip() or json.dumps(errors)[:400]
         if errors and any(e.get("type") == "RATE_LIMITED" for e in errors):
             raise GhError("GraphQL rate limit reached; rerun after it resets (gh api rate_limit)")
         if data and any(value is not None for value in data.values()):
             for error in errors or []:
                 note = error.get("message", "unknown error")
                 if "SAML" in note or "SSO" in note:
-                    note = f"an organization requires SSO authorization for this token: {note}"
-                gap(f"partial result: {note[:200]}")
+                    gap("an organization requires SSO authorization for this token; its work is missing", note[:200])
+                else:
+                    gap("GitHub returned a partial result", note[:200])
             return data
         if attempt + 1 < attempts:
             if any(marker in last for marker in SECONDARY):
@@ -132,10 +141,10 @@ def paged(query: str, variables: dict, pick: Callable[[dict], dict], limit: int 
             break
         nodes.extend(n for n in connection.get("nodes") or [] if n)
         info = connection.get("pageInfo") or {}
-        if not info.get("hasNextPage"):
+        if not info.get("hasNextPage") or info.get("endCursor") in (None, cursor):
             break
         cursor = info.get("endCursor")
-    return nodes
+    return nodes[:limit]
 
 
 def parse_time(value: str) -> datetime:
@@ -259,7 +268,7 @@ query($owner: String!, $name: String!, $after: String) {
 REPO_DETAIL = """
   r%d: repository(owner: %s, name: %s) {
     nameWithOwner
-    releases(first: 40, orderBy: { field: CREATED_AT, direction: DESC }) {
+    releases(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
       nodes { name tagName publishedAt isPrerelease isDraft }
     }
   }
@@ -323,8 +332,11 @@ def by_month(start: date, end: date) -> list[tuple[date, date]]:
     return spans
 
 
+CACHE_DIR = ".wrapped-cache"
+
+
 def collect_search(login: str, kind: str, start: datetime, end: datetime, cache: Path) -> list[dict]:
-    """Search month by month. Finished months are kept in `cache`, so an interrupted run resumes."""
+    """Search month by month. Complete months are kept in `cache`, so an interrupted run resumes."""
     base, field = {
         "pull requests": (f"author:{login} is:pr is:merged", "merged"),
         "issues": (f"author:{login} is:issue", "created"),
@@ -332,26 +344,33 @@ def collect_search(login: str, kind: str, start: datetime, end: datetime, cache:
     seen: dict[str, dict] = {}
     stamp = "mergedAt" if field == "merged" else "createdAt"
     today = datetime.now(timezone.utc).date()
-    for span_start, span_end in by_month(start.date(), end.date()):
+    # Search reads a bare date in the request's time zone, so the range is a day wide of the
+    # window at both ends and the exact timestamps decide what is kept.
+    for span_start, span_end in by_month(start.date() - timedelta(days=1), end.date() + timedelta(days=1)):
         saved = cache / f"{login}-{kind.replace(' ', '-')}-{span_start}-{span_end}.json"
+        gaps_before = len(_gaps)
         try:
             if saved.exists():
                 nodes = json.loads(saved.read_text(encoding="utf-8"))
             else:
                 nodes = search_range(base, field, span_start, span_end, kind)
-                if span_end < today:  # a span that includes today is still filling up
+                # Only a finished, complete span is cached: not one still filling up, and not one
+                # that recorded a gap, or a rerun would load the short result as if it were whole.
+                if span_end < today - timedelta(days=1) and len(_gaps) == gaps_before:
                     saved.write_text(json.dumps(nodes), encoding="utf-8")
             for node in nodes:
                 moment = parse_time(node[stamp])
                 if start <= moment <= end:
                     seen[node["url"]] = node
         except GhError as error:
-            gap(f"{kind} for {span_start}..{span_end} not collected: {str(error)[:160]}")
+            gap(f"{kind} for {span_start}..{span_end} not collected; rerun to retry", str(error)[:160])
         say(f"  {kind}: {len(seen)}")
     return list(seen.values())
 
 
-def collect_history(repo: str, viewer_id: str, start: datetime, end: datetime, budget: int) -> list[dict]:
+def collect_history(
+    repo: str, private: bool, viewer_id: str, start: datetime, end: datetime, budget: int
+) -> list[dict]:
     owner, name = repo.split("/", 1)
     variables = {"owner": owner, "name": name, "id": viewer_id, "since": iso(start), "until": iso(end)}
 
@@ -365,13 +384,14 @@ def collect_history(repo: str, viewer_id: str, start: datetime, end: datetime, b
         except GhError:
             nodes = paged(Q_HISTORY, {**variables, "size": 25}, pick, budget)
     except GhError as error:
-        gap(f"commit history for {repo} not collected: {str(error)[:160]}")
+        gap("commit history for one repository not collected; rerun to retry", f"{repo}: {str(error)[:160]}")
         return []
     commits = []
     for node in nodes:
         commits.append(
             {
                 "repo": repo,
+                "private": private,
                 "oid": node["oid"][:10],
                 "at": node["authoredDate"],
                 "headline": node["messageHeadline"],
@@ -393,10 +413,14 @@ def collect_releases(repos: list[str], start: datetime, end: datetime) -> list[d
         try:
             data = gql("query {" + fields + "}")
         except GhError as error:
-            gap(f"releases not collected for {len(chunk)} repositories: {str(error)[:160]}")
+            gap(f"releases not collected for {len(chunk)} repositories", str(error)[:160])
             continue
         for entry in data.values():
-            for release in ((entry or {}).get("releases") or {}).get("nodes") or []:
+            nodes = ((entry or {}).get("releases") or {}).get("nodes") or []
+            dated = [parse_time(n["publishedAt"]) for n in nodes if n.get("publishedAt")]
+            if len(nodes) == 100 and dated and min(dated) >= start:
+                gap("a repository has more than 100 releases in the window; only the newest 100 are counted")
+            for release in nodes:
                 published = release.get("publishedAt")
                 if not published or release.get("isDraft"):
                     continue
@@ -404,6 +428,7 @@ def collect_releases(repos: list[str], start: datetime, end: datetime) -> list[d
                     releases.append(
                         {
                             "repo": entry["nameWithOwner"],
+                            "private": False,
                             "tag": release["tagName"],
                             "name": release.get("name") or release["tagName"],
                             "at": published,
@@ -418,8 +443,10 @@ def collect_stars(start: datetime, end: datetime, max_pages: int = 40) -> tuple[
     try:
         owned = paged(Q_OWNED, {}, lambda d: d["viewer"]["repositories"], 300)
     except GhError as error:
-        gap(f"stars not collected: {str(error)[:160]}")
+        gap("stars not collected", str(error)[:160])
         return [], False
+    if len(owned) == 300:
+        gap("stars are counted for the 300 most-starred owned repositories only")
     truncated = False
     results = []
 
@@ -431,7 +458,7 @@ def collect_stars(start: datetime, end: datetime, max_pages: int = 40) -> tuple[
             try:
                 page = gql(Q_STARS, {"owner": owner, "name": name, "after": cursor})["repository"]["stargazers"]
             except GhError as error:
-                gap(f"stars for {repo['nameWithOwner']} not collected: {str(error)[:120]}")
+                gap("stars for one repository not collected", f"{repo['nameWithOwner']}: {str(error)[:120]}")
                 return None
             pages += 1
             times = [parse_time(edge["starredAt"]) for edge in page["edges"]]
@@ -441,12 +468,17 @@ def collect_stars(start: datetime, end: datetime, max_pages: int = 40) -> tuple[
                 break
             if pages >= max_pages:
                 truncated = True
-                gap(f"stars for {repo['nameWithOwner']} counted only for its newest {pages * 100}")
+                gap(f"stars on one repository are counted for its newest {pages * 100} only", repo["nameWithOwner"])
                 break
             cursor = page["pageInfo"]["endCursor"]
         if not stamps:
             return None
-        return {"repo": repo["nameWithOwner"], "total": repo["stargazerCount"], "at": [iso(t) for t in stamps]}
+        return {
+            "repo": repo["nameWithOwner"],
+            "private": False,
+            "total": repo["stargazerCount"],
+            "at": [iso(t) for t in stamps],
+        }
 
     starred = [repo for repo in owned if repo["stargazerCount"] > 0]
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -457,6 +489,13 @@ def collect_stars(start: datetime, end: datetime, max_pages: int = 40) -> tuple[
 
 
 # ---- privacy ---------------------------------------------------------------
+
+RECORD_KINDS = ("repos", "commits", "prs", "issues", "reviews", "created", "releases", "stars")
+# What a hidden record keeps is numbers, dates, language, and these few enumerated words.
+# Every free-text field is emptied in redact(), before any statistic is computed.
+TEXT_FIELDS = ("title", "headline", "url", "number", "description", "stars", "author", "tag", "name", "oid", "total")
+LIST_FIELDS = ("reviewers", "coauthors")
+KNOWN_TYPES = {"feat", "fix", "docs", "chore", "refactor", "test", "perf", "build", "ci", "style", "revert"}
 
 
 class Privacy:
@@ -471,39 +510,41 @@ class Privacy:
     @classmethod
     def of(cls, raw: dict, patterns: list[str]) -> "Privacy":
         privacy = cls(patterns)
-        for kind in ("repos", "prs", "issues", "reviews", "created"):
+        for kind in RECORD_KINDS:
             for record in raw[kind]:
-                privacy.private[record["repo"]] = record["private"]
-                privacy.weight[record["repo"]] += record.get("commits", 0) if kind == "repos" else 1
+                repo = record["repo"]
+                # Private wins: a repository is public only when every record of it says so.
+                # A stale record or a missing flag must not unhide the rest.
+                privacy.private[repo] = privacy.private.get(repo, False) or record.get("private") is not False
+                privacy.weight[repo] += record.get("commits", 0) if kind == "repos" else int(kind != "commits")
         ranked = sorted((r for r in privacy.private if privacy.hidden(r)), key=lambda r: (-privacy.weight[r], r))
         privacy.aliases = {repo: f"private repo {index + 1}" for index, repo in enumerate(ranked)}
         return privacy
 
-    def hidden(self, repo: Optional[str]) -> bool:
-        if not repo or not self.private.get(repo, False):
+    def hidden(self, repo: str) -> bool:
+        """True unless the repository is known to be public or the person named it."""
+        if self.private.get(repo, True) is False:
             return False
         return not any(fnmatch.fnmatchcase(repo.lower(), p.lower()) for p in self.patterns)
 
-    def alias(self, repo: str) -> str:
-        return self.aliases.get(repo, repo)
+    def terms(self, raw: dict, viewer: dict) -> list[str]:
+        """Strings from hidden work that must not appear in a shared page.
 
-    def terms(self, raw: dict, viewer: str) -> list[str]:
-        """Strings that must not appear in a shared page."""
-        shown_text = set()
-        hidden_terms = set()
-
-        def lines(record: dict, hidden: bool) -> None:
-            bucket = hidden_terms if hidden else shown_text
-            for key in ("title", "headline"):
-                if record.get(key):
-                    bucket.add(record[key])
-            for person in record.get("reviewers", []) + ([record["author"]] if record.get("author") else []):
-                bucket.add("@" + person)
-
-        for kind in ("prs", "issues", "commits", "reviews"):
+        The shareable data cannot contain them; this list is for copy an author types.
+        """
+        own = {str(viewer.get(key) or "").lower() for key in ("login", "name")}
+        shown: set[str] = set()
+        concealed: set[str] = set()
+        for kind in RECORD_KINDS:
             for record in raw[kind]:
-                lines(record, self.hidden(record["repo"]))
-        owners_shown = {r.split("/")[0].lower() for r in self.private if not self.hidden(r)} | {viewer.lower()}
+                bucket = concealed if self.hidden(record["repo"]) else shown
+                for key in ("title", "headline", "description"):
+                    text = record.get(key)
+                    if text and len(text) >= 12:  # shorter lines ("Fix tests") match ordinary copy
+                        bucket.add(text)
+                people = list(record.get("reviewers") or []) + list(record.get("coauthors") or [])
+                bucket.update("@" + person for person in people + [record.get("author")] if person)
+        owners_shown = {r.split("/")[0].lower() for r in self.private if not self.hidden(r)} | own
         names_shown = {r.split("/")[1].lower() for r in self.private if not self.hidden(r)}
         terms = set()
         for repo in self.aliases:
@@ -514,13 +555,38 @@ class Privacy:
                 terms.add(name)
             if owner.lower() not in owners_shown:
                 terms.add(owner)
-        for text in hidden_terms - shown_text:
-            if text.startswith("@"):
-                if text[1:].lower() != viewer.lower():
-                    terms.add(text[1:])
-            elif len(text) >= 12:
+        for text in concealed - shown:
+            if not text.startswith("@"):
                 terms.add(text)
+            elif text[1:].lower() not in own:
+                terms.add(text[1:])
         return sorted(terms, key=str.lower)
+
+
+def redact(raw: dict, privacy: Optional[Privacy]) -> dict:
+    """Copy the records, marking each `hidden` or not and emptying every text field of hidden ones.
+
+    This is the privacy boundary: derive() only ever sees the result, so a statistic cannot
+    quote a private repository however it is computed. With no `privacy`, nothing is hidden.
+    """
+    view = {"totals": raw["totals"], "calendar": raw["calendar"]}
+    for kind in RECORD_KINDS:
+        rows = []
+        for record in raw[kind]:
+            if privacy is None or not privacy.hidden(record["repo"]):
+                rows.append({**record, "hidden": False})
+                continue
+            row = {**record, "repo": privacy.aliases[record["repo"]], "hidden": True}
+            row.update({field: None for field in TEXT_FIELDS if field in row})
+            row.update({field: [] for field in LIST_FIELDS if field in row})
+            if kind == "commits":
+                match = CONVENTIONAL.match(record.get("headline") or "")
+                kind_of = match.group(1).lower() if match else None
+                row["type"] = kind_of if kind_of in KNOWN_TYPES else None
+                row["coauthored"] = bool(record.get("coauthors"))
+            rows.append(row)
+        view[kind] = rows
+    return view
 
 
 # ---- derivation ------------------------------------------------------------
@@ -530,7 +596,7 @@ def top(counter: Counter, count: int = 10, key: str = "name") -> list[dict]:
     return [{key: name, "count": value} for name, value in counter.most_common(count)]
 
 
-def streaks(days: list[tuple[str, int]]) -> dict:
+def streaks(days: list[tuple[str, int]], today: str) -> dict:
     best = {"days": 0, "start": None, "end": None}
     quiet = {"days": 0, "start": None, "end": None}
     run_start, run, idle_start, idle = None, 0, None, 0
@@ -545,8 +611,9 @@ def streaks(days: list[tuple[str, int]]) -> dict:
             if idle > quiet["days"]:
                 quiet = {"days": idle, "start": idle_start, "end": day}
             run_start, run = None, 0
+    # A day with nothing yet does not end a streak while that day is still today.
+    tail = days[:-1] if days and days[-1] == (today, 0) else days
     current = 0
-    tail = days[:-1] if days and days[-1][1] == 0 else days  # an empty final day may simply be today
     for _, count in reversed(tail):
         if not count:
             break
@@ -554,34 +621,27 @@ def streaks(days: list[tuple[str, int]]) -> dict:
     return {"longest_streak": best, "longest_break": quiet, "current_streak": current}
 
 
-def derive(raw: dict, zone, name_of: Callable[[str], str], hidden: Callable[[Optional[str]], bool]) -> dict:
-    """Turn collected records into the facts a story is built from.
-
-    `hidden(repo)` marks records whose names must not appear; `name_of` gives their alias.
-    """
-    totals, days = raw["totals"], raw["calendar"]
+def derive(view: dict, zone, today: str) -> dict:
+    """Turn redacted records into the facts a story is built from. No privacy decisions happen here."""
+    totals = view["totals"]
+    days = [tuple(day) for day in view["calendar"]]
 
     def local(stamp: str) -> datetime:
         return parse_time(stamp).astimezone(zone)
 
     def label(record: dict, *keys: str) -> dict:
-        concealed = hidden(record["repo"])
-        out = {"repo": name_of(record["repo"]), "private": concealed}
-        for key in keys:
-            out[key] = None if concealed and key in ("title", "headline", "url", "number") else record.get(key)
-        return out
+        return {"repo": record["repo"], "private": record["hidden"], **{key: record.get(key) for key in keys}}
 
     month_totals: Counter = Counter()
     weekday_totals = [0] * 7
     for day, count in days:
         month_totals[day[:7]] += count
         weekday_totals[date.fromisoformat(day).weekday()] += count
-    active = [d for d in days if d[1]]
     peak = max(days, key=lambda d: d[1]) if days else ("", 0)
     months = [{"month": m, "count": c} for m, c in sorted(month_totals.items())]
     calendar = {
-        "days": days,
-        "active_days": len(active),
+        "days": [list(day) for day in days],
+        "active_days": sum(1 for _, count in days if count),
         "total_days": len(days),
         "max_day": {"date": peak[0], "count": peak[1]},
         "by_month": months,
@@ -589,32 +649,22 @@ def derive(raw: dict, zone, name_of: Callable[[str], str], hidden: Callable[[Opt
         "quietest_month": min(months, key=lambda m: m["count"]) if months else None,
         "by_weekday": [{"day": WEEKDAYS[i], "count": c} for i, c in enumerate(weekday_totals)],
         "weekend_share": round(sum(weekday_totals[5:]) / max(1, sum(weekday_totals)), 4),
-        **streaks(days),
+        **streaks(days, today),
     }
 
     # commits: counts come from the contribution graph, texture from sampled history
-    repo_rows = []
+    repo_rows = [
+        label(repo, "commits", "language", "color", "stars", "description", "fork")
+        for repo in sorted(view["repos"], key=lambda r: -r["commits"])
+    ]
     language_commits: Counter = Counter()
     language_color: dict[str, Optional[str]] = {}
-    for repo in raw["repos"]:
-        concealed = hidden(repo["repo"])
-        repo_rows.append(
-            {
-                "repo": name_of(repo["repo"]),
-                "private": concealed,
-                "commits": repo["commits"],
-                "language": repo["language"],
-                "color": repo["color"],
-                "stars": None if concealed else repo["stars"],
-                "description": None if concealed else repo["description"],
-                "fork": repo["fork"],
-            }
-        )
+    for repo in view["repos"]:
         if repo["language"]:
             language_commits[repo["language"]] += repo["commits"]
             language_color[repo["language"]] = repo["color"]
     counted = max(1, sum(language_commits.values()))
-    history = [c for c in raw["commits"] if not c["merge"]]
+    history = [c for c in view["commits"] if not c["merge"]]
     hours = [0] * 24
     grid = [[0] * 24 for _ in range(7)]
     types: Counter = Counter()
@@ -625,14 +675,14 @@ def derive(raw: dict, zone, name_of: Callable[[str], str], hidden: Callable[[Opt
         moment = local(commit["at"])
         hours[moment.hour] += 1
         grid[moment.weekday()][moment.hour] += 1
-        match = CONVENTIONAL.match(commit["headline"])
-        if match:
-            types[match.group(1).lower()] += 1
-            if match.group(2) and not hidden(commit["repo"]):
-                scopes[match.group(2)] += 1
-        if commit["coauthors"]:
-            coauthored += 1
-            coauthors.update(commit["coauthors"])
+        match = CONVENTIONAL.match(commit["headline"] or "")
+        kind_of = commit["type"] if commit["hidden"] else (match.group(1).lower() if match else None)
+        if kind_of:
+            types[kind_of] += 1
+        if match and match.group(2):
+            scopes[match.group(2)] += 1
+        coauthored += bool(commit.get("coauthored") or commit["coauthors"])
+        coauthors.update(commit["coauthors"])
     night = [c for c in history if local(c["at"]).hour < 5]
     latest = max(night, key=lambda c: (local(c["at"]).hour, local(c["at"]).minute), default=None)
     ordered = sorted(history, key=lambda c: c["at"])
@@ -640,15 +690,13 @@ def derive(raw: dict, zone, name_of: Callable[[str], str], hidden: Callable[[Opt
     def commit_card(commit: Optional[dict]) -> Optional[dict]:
         if not commit:
             return None
-        card = label(commit, "headline")
-        card["at"] = local(commit["at"]).isoformat(timespec="minutes")
-        return card
+        return {**label(commit, "headline"), "at": local(commit["at"]).isoformat(timespec="minutes")}
 
     commits = {
         "total": totals["commits"],
         "sampled": len(history),
         "repos": len(repo_rows),
-        "by_repo": sorted(repo_rows, key=lambda r: -r["commits"]),
+        "by_repo": repo_rows,
         "by_language": [
             {"language": name, "color": language_color[name], "commits": value, "share": round(value / counted, 4)}
             for name, value in language_commits.most_common(12)
@@ -668,52 +716,48 @@ def derive(raw: dict, zone, name_of: Callable[[str], str], hidden: Callable[[Opt
     }
 
     # pull requests
-    prs = raw["prs"]
+    prs = [dict(pr) for pr in view["prs"]]
     pr_repo: Counter = Counter()
     pr_month: Counter = Counter()
     pr_day: Counter = Counter()
     pr_hours = [0] * 24
     reviewers: Counter = Counter()
-    durations = []
     for pr in prs:
-        pr_repo[pr["repo"]] += 1
+        pr_repo[(pr["repo"], pr["hidden"])] += 1
         merged = local(pr["mergedAt"])
         pr_month[merged.strftime("%Y-%m")] += 1
         pr_day[merged.date().isoformat()] += 1
         pr_hours[local(pr["createdAt"]).hour] += 1
-        pr["hours"] = round((parse_time(pr["mergedAt"]) - parse_time(pr["createdAt"])).total_seconds() / 3600, 2)
-        durations.append(pr["hours"])
-        if not hidden(pr["repo"]):
-            reviewers.update(pr["reviewers"])
+        pr["seconds"] = (parse_time(pr["mergedAt"]) - parse_time(pr["createdAt"])).total_seconds()
+        pr["hours"] = round(pr["seconds"] / 3600, 2)
+        pr["merged"] = merged.date().isoformat()
+        reviewers.update(pr["reviewers"])
 
-    def pr_card(pr: Optional[dict]) -> Optional[dict]:
-        if not pr:
-            return None
-        card = label(pr, "title", "url", "number", "additions", "deletions", "files", "hours", "comments")
-        card["merged"] = local(pr["mergedAt"]).date().isoformat()
-        return card
+    def pr_cards(ordered_prs: list[dict], count: int) -> list[dict]:
+        keys = ("title", "url", "number", "additions", "deletions", "files", "hours", "comments", "merged")
+        return [label(pr, *keys) for pr in ordered_prs[:count]]
 
     busiest = pr_day.most_common(1)
-    private_prs = [pr for pr in prs if pr["private"]]
+    private_prs = sum(1 for pr in prs if pr.get("private") is not False)
     pulls = {
         "merged": len(prs),
-        "merged_public": len(prs) - len(private_prs),
-        "merged_private": len(private_prs),
+        "merged_public": len(prs) - private_prs,
+        "merged_private": private_prs,
         "opened": totals["prs_opened"],
         "closed_unmerged": totals["prs_closed_unmerged"],
         "additions": sum(pr["additions"] for pr in prs),
         "deletions": sum(pr["deletions"] for pr in prs),
         "net": sum(pr["additions"] - pr["deletions"] for pr in prs),
         "files": sum(pr["files"] for pr in prs),
-        "median_hours_to_merge": round(statistics.median(durations), 2) if durations else None,
-        "under_an_hour_share": round(sum(1 for d in durations if d < 1) / max(1, len(durations)), 4),
-        "biggest": [pr_card(p) for p in sorted(prs, key=lambda p: -(p["additions"] + p["deletions"]))[:5]],
-        "biggest_deletions": [pr_card(p) for p in sorted(prs, key=lambda p: p["additions"] - p["deletions"])[:3]],
-        "slowest": [pr_card(p) for p in sorted(prs, key=lambda p: -p["hours"])[:3]],
-        "fastest": [pr_card(p) for p in sorted(prs, key=lambda p: p["hours"])[:3]],
-        "most_discussed": [pr_card(p) for p in sorted(prs, key=lambda p: -p["comments"])[:3]],
+        "median_hours_to_merge": round(statistics.median(pr["seconds"] for pr in prs) / 3600, 2) if prs else None,
+        "under_an_hour_share": round(sum(1 for pr in prs if pr["seconds"] < 3600) / max(1, len(prs)), 4),
+        "biggest": pr_cards(sorted(prs, key=lambda p: -(p["additions"] + p["deletions"])), 5),
+        "biggest_deletions": pr_cards(sorted(prs, key=lambda p: p["additions"] - p["deletions"]), 3),
+        "slowest": pr_cards(sorted(prs, key=lambda p: -p["seconds"]), 3),
+        "fastest": pr_cards(sorted(prs, key=lambda p: p["seconds"]), 3),
+        "most_discussed": pr_cards(sorted(prs, key=lambda p: -p["comments"]), 3),
         "by_repo": [
-            {"repo": name_of(repo), "private": hidden(repo), "count": count} for repo, count in pr_repo.most_common(15)
+            {"repo": repo, "private": hidden, "count": count} for (repo, hidden), count in pr_repo.most_common(15)
         ],
         "repos": len(pr_repo),
         "by_month": [{"month": m, "count": c} for m, c in sorted(pr_month.items())],
@@ -722,17 +766,12 @@ def derive(raw: dict, zone, name_of: Callable[[str], str], hidden: Callable[[Opt
         "reviewers": top(reviewers, 10, "login"),
     }
 
-    reviewed: Counter = Counter()
-    for review in raw["reviews"]:
-        if review.get("author") and not hidden(review["repo"]):
-            reviewed[review["author"]] += 1
-    created = [r for r in raw["created"]]
-    stars_by_repo = sorted(raw["stars"], key=lambda s: -len(s["at"]))
+    reviewed = Counter(review["author"] for review in view["reviews"] if review["author"])
     star_days: Counter = Counter()
-    for entry in raw["stars"]:
+    for entry in view["stars"]:
         star_days.update(local(stamp).date().isoformat() for stamp in entry["at"])
     best_star_day = star_days.most_common(1)
-    releases = sorted(raw["releases"], key=lambda r: r["at"])
+    releases = sorted(view["releases"], key=lambda r: r["at"])
     return {
         "totals": {
             "contributions": totals["contributions"],
@@ -753,31 +792,31 @@ def derive(raw: dict, zone, name_of: Callable[[str], str], hidden: Callable[[Opt
         "issues": {
             "opened": totals["issues"],
             "most_discussed": [
-                label(i, "title", "url", "comments") for i in sorted(raw["issues"], key=lambda i: -i["comments"])[:3]
+                label(i, "title", "url", "comments") for i in sorted(view["issues"], key=lambda i: -i["comments"])[:3]
             ],
         },
         "repos": {
             "created": [
-                {
-                    "repo": name_of(r["repo"]),
-                    "private": hidden(r["repo"]),
-                    "at": local(r["at"]).date().isoformat(),
-                    "language": r["language"],
-                    "description": None if hidden(r["repo"]) else r["description"],
-                    "stars": None if hidden(r["repo"]) else r["stars"],
-                }
-                for r in sorted(created, key=lambda r: r["at"])
+                {**label(r, "language", "description", "stars", "fork"), "at": local(r["at"]).date().isoformat()}
+                for r in sorted(view["created"], key=lambda r: r["at"])
             ],
             "created_count": totals["repos_created"],
+            # Forks are made to send a patch somewhere else; "started" is what the person began.
+            "started": sum(1 for r in view["created"] if not r["fork"]),
         },
         "releases": {
             "count": len(releases),
             "repos": len({r["repo"] for r in releases}),
-            "items": [{**r, "at": local(r["at"]).date().isoformat()} for r in releases],
+            "items": [
+                {**label(r, "tag", "name", "prerelease"), "at": local(r["at"]).date().isoformat()} for r in releases
+            ],
         },
         "stars": {
-            "gained": sum(len(s["at"]) for s in raw["stars"]),
-            "by_repo": [{"repo": s["repo"], "gained": len(s["at"]), "total": s["total"]} for s in stars_by_repo[:10]],
+            "gained": sum(len(s["at"]) for s in view["stars"]),
+            "by_repo": [
+                {**label(s, "total"), "gained": len(s["at"])}
+                for s in sorted(view["stars"], key=lambda s: -len(s["at"]))[:10]
+            ],
             "best_day": {"date": best_star_day[0][0], "count": best_star_day[0][1]} if best_star_day else None,
         },
     }
@@ -820,11 +859,12 @@ def collect(args: argparse.Namespace, start: datetime, end: datetime) -> tuple[d
             "`gh auth refresh -s read:user` lets the token itemize them"
         )
 
-    cache = args.out / ".cache"
+    cache = args.out / CACHE_DIR
     cache.mkdir(parents=True, exist_ok=True)
     if args.refresh:
-        for stale in cache.glob("*.json"):
-            stale.unlink()
+        for pattern in ("*-pull-requests-*.json", "*-issues-*.json"):
+            for stale in cache.glob(pattern):
+                stale.unlink()
     prs = []
     for node in collect_search(login, "pull requests", start, end, cache):
         reviewers = {r["author"]["login"] for r in node["latestReviews"]["nodes"] if r.get("author")}
@@ -857,7 +897,7 @@ def collect(args: argparse.Namespace, start: datetime, end: datetime) -> tuple[d
         for node in collect_search(login, "issues", start, end, cache)
     ]
 
-    span = f"{start.date().isoformat()}..{end.date().isoformat()}"
+    span = f"{iso(start)}..{iso(end)}"
     counts = {}
     for key, query in {
         "opened": f"author:{login} is:pr created:{span}",
@@ -867,7 +907,7 @@ def collect(args: argparse.Namespace, start: datetime, end: datetime) -> tuple[d
             counts[key] = gql(Q_COUNT, {"q": query})["search"]["issueCount"]
         except GhError as error:
             counts[key] = None
-            gap(f"pull request {key} count not collected: {str(error)[:120]}")
+            gap(f"the count of pull requests {key.replace('_', ' and ')} was not collected", str(error)[:120])
 
     reviews = []
     for node in collection["pullRequestReviewContributions"]["nodes"]:
@@ -890,9 +930,13 @@ def collect(args: argparse.Namespace, start: datetime, end: datetime) -> tuple[d
         record = repo_record(node["repository"])
         record["at"] = node["occurredAt"]
         created.append(record)
+    if collection["repositoryContributions"]["totalCount"] > len(created):
+        gap("repositories created are itemized for the 100 most recent only")
 
     commits: list[dict] = []
-    if not args.skip_history:
+    if args.skip_history:
+        gap("commit history was skipped: hours, commit types, and co-authors are empty, not zero")
+    else:
         say(f"commit history across {len(repos)} repositories")
         remaining = args.max_commits
         with ThreadPoolExecutor(max_workers=3) as pool:
@@ -903,7 +947,9 @@ def collect(args: argparse.Namespace, start: datetime, end: datetime) -> tuple[d
                     break
                 budget = min(remaining, repo["commits"] + 100)
                 remaining -= repo["commits"]
-                jobs.append(pool.submit(collect_history, repo["repo"], viewer["id"], start, end, budget))
+                jobs.append(
+                    pool.submit(collect_history, repo["repo"], repo["private"], viewer["id"], start, end, budget)
+                )
             for job in jobs:
                 commits.extend(job.result())
         say(f"  commits read: {len(commits)}")
@@ -911,7 +957,9 @@ def collect(args: argparse.Namespace, start: datetime, end: datetime) -> tuple[d
     say("releases")
     releases = collect_releases([r["repo"] for r in repos if not r["private"]], start, end)
     stars: list[dict] = []
-    if not args.skip_stars:
+    if args.skip_stars:
+        gap("stars were skipped: stars.gained is not a count")
+    else:
         say("stars")
         stars, _ = collect_stars(start, end)
 
@@ -956,7 +1004,7 @@ def collect(args: argparse.Namespace, start: datetime, end: datetime) -> tuple[d
             kind = response.headers.get_content_type()
             profile["avatar"] = f"data:{kind};base64,{base64.b64encode(response.read()).decode('ascii')}"
     except OSError as error:
-        gap(f"avatar not downloaded: {str(error)[:120]}")
+        gap("avatar not downloaded; profile.avatar is missing", str(error)[:120])
     return raw, profile
 
 
@@ -989,8 +1037,15 @@ def main() -> int:
     if ZoneInfo is None:
         say("Python 3.9 or newer is required")
         return 3
+    full_path, share_path = args.out / "year.full.json", args.out / "year.share.json"
 
-    zone_name = args.tz or local_zone_name()
+    previous = None
+    if args.rederive:
+        if not full_path.exists():
+            parser.error(f"--rederive needs {full_path}; run without it first")
+        previous = json.loads(full_path.read_text(encoding="utf-8"))
+    # A rederive keeps the zone the data was collected in unless a new one is asked for.
+    zone_name = args.tz or (previous["meta"]["time_zone"] if previous else local_zone_name())
     try:
         zone = ZoneInfo(zone_name) if zone_name else None
     except Exception:
@@ -999,18 +1054,13 @@ def main() -> int:
         zone, zone_name = timezone.utc, "UTC"
         gap("no local time zone found; hours and days are in UTC, pass --tz to fix")
     _zone_header = zone_name
-    full_path, share_path = args.out / "year.full.json", args.out / "year.share.json"
 
-    if args.rederive:
-        if not full_path.exists():
-            parser.error(f"--rederive needs {full_path}; run without it first")
-        previous = json.loads(full_path.read_text(encoding="utf-8"))
+    if previous:
         raw, profile, meta = previous["raw"], previous["profile"], previous["meta"]
-        raw["calendar"] = [tuple(day) for day in raw["calendar"]]
-        if args.tz and args.tz != meta["time_zone"]:
-            gap(f"day counts were collected in {meta['time_zone']}; only hours moved to {args.tz}")
-        for message in meta["gaps"]:
-            gap(message)
+        if zone_name != meta["time_zone"]:
+            gap(f"day counts were collected in {meta['time_zone']}; only hours moved to {zone_name}")
+        for message, detail in zip(meta.get("gaps", []), meta.get("gap_details", [])):
+            gap(message, detail)
         meta = {**meta, "time_zone": zone_name}
     else:
         if not shutil.which("gh"):
@@ -1020,18 +1070,24 @@ def main() -> int:
             say("gh is not signed in: run `gh auth login`")
             return 3
         now = datetime.now(timezone.utc).replace(microsecond=0)
+        # Calendar bounds are midnights in the chosen zone, so a year means that person's year.
         if args.year:
-            start = datetime(args.year, 1, 1, tzinfo=timezone.utc)
-            end = min(now, datetime(args.year, 12, 31, 23, 59, 59, tzinfo=timezone.utc))
+            start = datetime(args.year, 1, 1, tzinfo=zone)
+            end = min(now, datetime(args.year, 12, 31, 23, 59, 59, tzinfo=zone))
+            label = str(args.year)
         elif args.start or args.end:
             if not (args.start and args.end):
                 parser.error("--from and --to go together")
-            start = datetime.fromisoformat(args.start).replace(tzinfo=timezone.utc)
-            end = datetime.fromisoformat(args.end).replace(tzinfo=timezone.utc) + timedelta(
-                hours=23, minutes=59, seconds=59
-            )
+            try:
+                first, last = date.fromisoformat(args.start), date.fromisoformat(args.end)
+            except ValueError:
+                parser.error("--from and --to take YYYY-MM-DD")
+            start = datetime(first.year, first.month, first.day, tzinfo=zone)
+            end = min(now, datetime(last.year, last.month, last.day, 23, 59, 59, tzinfo=zone))
+            label = f"{first.isoformat()} to {last.isoformat()}"
         else:
             start, end = now - timedelta(days=365), now
+            label = f"{start.astimezone(zone).date().isoformat()} to {end.astimezone(zone).date().isoformat()}"
         if end <= start or end - start > timedelta(days=366):
             parser.error("the window must be positive and at most one year")
         say(f"window {iso(start)} .. {iso(end)}  zone {zone_name}")
@@ -1045,31 +1101,38 @@ def main() -> int:
             "generated_at": iso(now),
             "from": iso(start),
             "to": iso(end),
-            "label": str(args.year) if args.year else f"{start.date().isoformat()} to {end.date().isoformat()}",
+            "label": label,
             "time_zone": zone_name,
             "requests": _requests,
         }
 
-    login = profile["login"]
     privacy = Privacy.of(raw, args.name_private)
+    today = parse_time(meta["generated_at"]).astimezone(zone).date().isoformat()
+    public_gaps = list(dict.fromkeys(message for message, _ in _gaps))
     meta = {
         **meta,
         "named_private": args.name_private,
         "private_repositories_hidden": len(privacy.aliases),
-        "gaps": list(_gaps),
+        "gaps": public_gaps,
     }
+    meta.pop("gap_details", None)
     full = {
-        "meta": {**meta, "audience": "agent only; never embed or publish"},
+        "meta": {
+            **meta,
+            "gaps": [message for message, _ in _gaps],
+            "gap_details": [detail for _, detail in _gaps],
+            "audience": "agent only; never embed or publish",
+        },
         "profile": profile,
-        "facts": derive(raw, zone, lambda repo: repo, lambda repo: False),
+        "facts": derive(redact(raw, None), zone, today),
         "aliases": privacy.aliases,
-        "private_terms": privacy.terms(raw, login),
+        "private_terms": privacy.terms(raw, profile),
         "raw": raw,
     }
     share = {
         "meta": {**meta, "audience": "safe to embed"},
         "profile": profile,
-        "facts": derive(raw, zone, privacy.alias, privacy.hidden),
+        "facts": derive(redact(raw, privacy), zone, today),
     }
     full_path.write_text(json.dumps(full, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     share_path.write_text(json.dumps(share, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -1077,7 +1140,7 @@ def main() -> int:
     facts = share["facts"]
     print(f"wrote {full_path} (agent only) and {share_path} (safe to embed)")
     print(
-        f"@{login} {meta['label']}: {facts['totals']['contributions']} contributions, "
+        f"@{profile['login']} {meta['label']}: {facts['totals']['contributions']} contributions, "
         f"{facts['prs']['merged']} merged pull requests, {facts['commits']['sampled']} commits read, "
         f"{facts['stars']['gained']} stars gained, {meta['requests']} requests"
     )
@@ -1085,8 +1148,8 @@ def main() -> int:
         f"private: {facts['totals']['private_contributions']} contributions counted without names, "
         f"{len(privacy.aliases)} private repositories aliased, {len(full['private_terms'])} terms on the leak list"
     )
-    for message in meta["gaps"]:
-        print(f"gap: {message}")
+    for message, detail in _gaps:
+        print(f"gap: {message}" + (f" ({detail})" if detail else ""))
     return 0
 
 

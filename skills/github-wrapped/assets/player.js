@@ -169,9 +169,12 @@
       if (Math.abs(dx) > 48) show(index + (dx < 0 ? 1 : -1));
       else show(index + ((event.clientX - box.left) / box.width < 0.3 ? -1 : 1));
     };
-    story.addEventListener("pointerup", release);
-    story.addEventListener("pointercancel", release);
+    // Listen on the window: a hold released outside the stage must still resume.
+    addEventListener("pointerup", release);
+    addEventListener("pointercancel", release);
     addEventListener("keydown", (event) => {
+      // A focused link or button keeps its own Enter and Space.
+      if (event.target.closest && inert(event.target)) return;
       if (event.key === "ArrowRight" || event.key === "Enter") show(index + 1);
       else if (event.key === "ArrowLeft") show(index - 1);
       else if (event.key === " ") story.classList.toggle("is-paused");
@@ -213,6 +216,10 @@
     controls();
     fit();
     addEventListener("resize", fit);
-    show(find(decodeURIComponent(location.hash.slice(1))));
+    const fromHash = () => find(decodeURIComponent(location.hash.slice(1)));
+    addEventListener("hashchange", () => {
+      if (fromHash() !== index) show(fromHash());
+    });
+    show(fromHash());
   });
 })();

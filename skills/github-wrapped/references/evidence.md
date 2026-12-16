@@ -30,6 +30,7 @@ One heavy account (about 33,000 contributions and 5,000 merged pull requests in 
 - GraphQL search stopped at 1,000 nodes with `hasNextPage: false` and no error while `issueCount` reported the true total. The collector splits a date range whenever `issueCount` exceeds 1,000.
 - A history page of 100 commits took about 3.1 seconds with per-commit line counts and 0.6 seconds without. A pull request search page of 50 with line counts took about 4.6 seconds.
 - Four concurrent workers requesting commit line counts, after several minutes of serial pull request searches, drew a secondary rate limit that also blocked unrelated `gh` calls on the same login for more than ten minutes. The collector now reads no per-commit line counts, paces heavy pages, and waits a minute on that response.
+- With that pacing, the same account's year (5,190 merged pull requests, 12,202 commits read, 925 stars) collected in 16 minutes and 327 requests with no rate limit, while other tools were using the same login. One search page came back truncated and left a one-month gap; a rerun filled it from cache in under five minutes.
 - Chrome's headless screenshot produced exact 1080x1920, 540x960, and 1200x630 images with `--window-size` and `--force-device-scale-factor=1`, using a Playwright `chrome-headless-shell` build.
 
 ## Not verified
@@ -39,3 +40,7 @@ One heavy account (about 33,000 contributions and 5,000 merged pull requests in 
 - No service documents support for `data:` URIs in `og:image`; the build always writes an absolute `https` URL.
 - X's card documentation was offline on the check date; `summary_large_image` rests on Apple's and Discord's documentation and on convention.
 - The pacing factor (rest half of each heavy page's duration) is a margin chosen after one incident, not a measured optimum.
+
+## Independent review
+
+A different model family reviewed the first version on 2026-12-16 and returned fifteen confirmed defects, two of them leaks of private text into the shareable file (co-author names from private commits, and a private flag overwritten by a later record). Each is now a case in `scripts/selftest.sh`. The review traced code and ran small pure checks; it did not run the browser export or call GitHub.
