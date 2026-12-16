@@ -78,6 +78,8 @@ file_has "the full file keeps the gap's detail" "$FULL" "acme-corp/payments-core
 file_has "a private co-author is on the leak list" "$FULL" '"Priya Confidential"'
 file_has "private commits still count as co-authored" "$SHARE" '"coauthored_share": 0.5'
 file_has "a merge one second under the hour counts as under an hour" "$SHARE" '"under_an_hour_share": 0.6'
+file_has "commit facts say how many private repositories they cover" "$SHARE" '"private_repos": 1'
+file_has "each month says how many of its days are in the window" "$SHARE" '"days": 31'
 if "$PY" - "$HERE" "$FULL" "$SHARE" <<'EOF'
 import importlib.util, json, sys
 from datetime import datetime, timezone
@@ -99,7 +101,13 @@ hidden = [pull for pull in view["prs"] if pull["hidden"]]
 assert hidden and all(pull["body"] is None and pull["labels"] == [] for pull in hidden), hidden
 assert all(pull["body"] for pull in view["prs"] if not pull["hidden"])
 
-# Releases: visibility is read with the releases, and a full first page is followed, not guessed at.
+# A private-only name that public records already print as a word is not a private term.
+raw["commits"][-1]["coauthors"] = ["Priya Confidential", "Music"]
+terms = collect.Privacy.of(raw, []).terms(raw, full["profile"])
+assert "Priya Confidential" in terms and "Music" not in terms, terms
+
+# Releases: visibility is read with the releases, a full first page is followed, not guessed at,
+# and a repository the person cannot push to contributes none.
 start, end = datetime(2025, 1, 1, tzinfo=timezone.utc), datetime(2025, 12, 31, tzinfo=timezone.utc)
 def release(stamp, tag):
     return {"name": tag, "tagName": tag, "createdAt": stamp, "publishedAt": stamp, "isPrerelease": False, "isDraft": False}
@@ -108,19 +116,22 @@ def fake(query, variables=None, attempts=4):
     calls.append(variables)
     if variables is None:
         return {
-            "r0": {"nameWithOwner": "octo-example/busy", "isPrivate": False, "releases": {
+            "r0": {"nameWithOwner": "octo-example/busy", "isPrivate": False, "viewerPermission": "ADMIN", "releases": {
                 "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
                 "nodes": [release("2026-02-01T00:00:00Z", f"next-{n}") for n in range(100)]}},
-            "r1": {"nameWithOwner": "octo-example/turned-private", "isPrivate": True, "releases": {
+            "r1": {"nameWithOwner": "octo-example/turned-private", "isPrivate": True, "viewerPermission": "WRITE", "releases": {
                 "pageInfo": {"hasNextPage": False, "endCursor": None},
                 "nodes": [release("2025-06-01T00:00:00Z", "secret-tag")]}},
+            "r2": {"nameWithOwner": "upstream/patched-once", "isPrivate": False, "viewerPermission": "READ", "releases": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": [release("2025-06-02T00:00:00Z", "someone-elses-release")]}},
         }
     return {"repository": {"releases": {
         "pageInfo": {"hasNextPage": True, "endCursor": "c2"},
         "nodes": [release("2025-05-01T00:00:00Z", "v1.0.0"), release("2024-05-01T00:00:00Z", "v0.1.0")]}}}
 collect.gql = fake
 before = len(collect._gaps)
-found = collect.collect_releases(["octo-example/busy", "octo-example/turned-private"], start, end)
+found = collect.collect_releases(["octo-example/busy", "octo-example/turned-private", "upstream/patched-once"], start, end)
 tags = {item["tag"]: item["private"] for item in found}
 assert tags == {"v1.0.0": False, "secret-tag": True}, tags
 assert len(calls) == 2, calls  # one page past the first, then the window start was reached
@@ -233,6 +244,8 @@ sed 's|data-fact="totals.contributions"></span></p>|data-fact="prs.biggest.-1.ad
 expect "a negative list index fails the build" 1 "$PY" "$HERE/build.py" "$TMP/negative.html" --facts "$SHARE" --full "$FULL" --out "$TMP/negative/index.html"
 sed 's|data-fact="totals.contributions"></span></p>|data-fact="prs.biggest.00.additions"></span></p>|' "$STORY" >"$TMP/zeros.html"
 expect "an index the player would not read fails the build" 1 "$PY" "$HERE/build.py" "$TMP/zeros.html" --facts "$SHARE" --full "$FULL" --out "$TMP/zeros/index.html"
+sed 's|data-fact="meta.label"></span>|data-fact="commits.first.at" data-format="time"></span>|' "$STORY" >"$TMP/clock.html"
+expect "a timestamp binds as a clock time" 0 "$PY" "$HERE/build.py" "$TMP/clock.html" --facts "$SHARE" --full "$FULL" --out "$TMP/clock/index.html"
 sed 's|id="hours"|id="cover"|' "$STORY" >"$TMP/reserved.html"
 expect "a card named cover fails the build" 1 "$PY" "$HERE/build.py" "$TMP/reserved.html" --facts "$SHARE" --full "$FULL" --out "$TMP/reserved/index.html"
 contains "the reserved id is named" 'card id "cover"'
@@ -362,6 +375,16 @@ EOF
   expect "build a card that draws nothing" 0 "$PY" "$HERE/build.py" "$TMP/blank.html" --facts "$SHARE" --full "$FULL" --out "$TMP/blank/index.html"
   expect "a blank card fails the export" 1 "$PY" "$HERE/cards.py" "$TMP/blank/index.html"
   contains "the blank card is named" "one flat color"
+  # The cover keeps the layout the story gives it and has its own hook: this one is blank unless
+  # onCard("cover") draws it, and the drawing only fills the box if the cover is still a flex row.
+  printf '%s\n' '<!doctype html><html><head><title>t</title><style>.card{background:#111}' \
+    '.card[data-cover]{display:flex}.card[data-cover] i{flex:1}</style></head><body><main class="story">' \
+    '<section class="card" id="one"><p style="color:#fff;font-size:200px">1</p></section>' \
+    '<section class="card" data-cover><i></i><i id="lit"></i></section></main>' \
+    '<script>wrapped.onCard("cover", (card) => { card.querySelector("#lit").style.background = "#e135ff"; });</script>' \
+    '</body></html>' >"$TMP/hook.html"
+  expect "build a cover drawn by its hook" 0 "$PY" "$HERE/build.py" "$TMP/hook.html" --facts "$SHARE" --full "$FULL" --out "$TMP/hook/index.html"
+  expect "the cover hook runs and the cover keeps its layout" 0 "$PY" "$HERE/cards.py" "$TMP/hook/index.html"
   expect "the README kit exports" 0 "$PY" "$HERE/cards.py" "$DIST" --embed "$TMP/embed" --url https://octo-example.github.io/wrapped-2025/
   file_has "snippet links the cover to the page" "$TMP/embed/README-snippet.md" 'href="https://octo-example.github.io/wrapped-2025/"><img src="wrapped/cover.png"'
   file_has "snippet deep-links a card" "$TMP/embed/README-snippet.md" 'wrapped-2025/#hours'

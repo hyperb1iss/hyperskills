@@ -28,7 +28,7 @@ Each stage has an exit check. Go back a stage when one fails.
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | 1. Collect           | `scripts/collect.py --out DIR/data`. It paces itself; a year with thousands of pull requests takes minutes             | The summary printed, and every `gap:` line is fixed or knowingly accepted       |
 | 2. Read the year     | Read `year.full.json`: the facts, then the titles, headlines, and dates under `raw`                                    | You can say what the year was in two sentences that contain no number           |
-| 3. Settle what shows | Private repositories stay counts and aliases. Name one only when the person names it, with `--rederive --name-private` | `year.share.json` holds only what this person would post                        |
+| 3. Settle what shows | Private repositories stay counts and aliases. Name one only when the person names it, with `--rederive --name-private` | The repositories named in `year.share.json` are ones this person would post     |
 | 4. Write the story   | Eight to fourteen cards with an arc ([references/story.md](references/story.md))                                       | Every claim on a card points at a fact path or a computed entry in `story.json` |
 | 5. Design it         | Art-direct for this person, then author `story.html` on the page contract ([references/page.md](references/page.md))   | The first two cards are built, exported, and looked at before the rest exist    |
 | 6. Build             | `scripts/build.py`. It fails on a private name, an unresolved fact, or a network load                                  | Exit 0, and each hand-typed number it lists is checked against the data         |
@@ -40,10 +40,10 @@ Each stage has an exit check. Go back a stage when one fails.
 A token with `repo` scope reads private titles, customers, and codenames, and a shared page publishes everything in its source, shown or not. So the split happens in the data, before any design.
 
 - `year.full.json` is for you to read. Never embed, upload, or quote it. `year.share.json` is the only data a page may carry, and `build.py` rejects anything else.
-- Private work may decide what the story is about ("autumn belonged to one private repository"). It never supplies words: no names, customers, codenames, or reworded titles. The shareable data cannot contain them; the build's check on your copy matches exact names and titles, so a paraphrase, a nickname, or a customer named inside a longer title is yours to catch ([references/page.md](references/page.md) lists what it covers).
+- Private work may decide what the story is about ("autumn belonged to one private repository"). It never supplies words: no names, customers, codenames, or reworded titles. The shareable data carries no text from a hidden repository; the build's check on your copy matches exact names and titles, so a paraphrase, a nickname, or a customer named inside a longer title is yours to catch ([references/page.md](references/page.md) lists what it covers).
 - Pass `--name-private` only for repositories the person named in this conversation. An employer's repositories stay aliased unless the person says otherwise, even when they dominate the year.
 - Your own memory of working with this person (sessions, notes, local history) is private the same way. Use it for voice and for choosing what mattered; a detail that exists only there goes on a card when the person asks for it.
-- `--allow TERM` is for a private term that is also an ordinary word on the page. Say which terms were allowed when you report the build.
+- `--allow TERM` is for a private term that is also an ordinary word on the page, whether you typed it or a public description in the data carries it (a private repository named like a common tool, say). Read the context the build prints, and say which terms were allowed when you report the build.
 
 ## The story
 
@@ -65,9 +65,9 @@ House taste:
 - **The palette comes from the person:** their languages' colors, their projects' own brands, their avatar. GitHub green on GitHub gray is the absence of a decision.
 - **Type is the image.** One huge number or phrase per card in a display face with character. Bundle an openly licensed font file; the build inlines it.
 - **The data is the art.** Draw the calendar, the hours, the months from the facts with exact geometry, flat saturated color, and crisp edges, not gradients, glass, and glow.
-- **Motion has a job.** Numbers count up and shapes build from data. Five to seven seconds a card, about a minute in all.
+- **Motion has a job.** Numbers count up and shapes build from data. Four to seven seconds a card, about a minute in all.
 - **Every card works as a still.** The export freezes the last frame, so the last frame carries the whole message.
-- **Readable on a phone.** Nothing under 40px on the 1080 stage, and nothing important in the top 150px, where the progress bar and share button sit.
+- **Readable on a phone.** No sentence under 40px on the 1080 stage, no chart label under 28px, and nothing important in the top 150px, where the progress bar and share button sit.
 
 ## Sharing
 
@@ -102,7 +102,7 @@ Every script takes `--help`. Exit codes: 0 ok, 1 a check failed, 2 usage, 3 a de
 Three limits shape a run; [references/data.md](references/data.md) has the rest, and dated sources are in [references/evidence.md](references/evidence.md).
 
 - The collector shares GitHub's per-account GraphQL budget with every other tool signed in as the same user. Run one collection at a time and let it pace; rerun to resume, since finished months are cached.
-- A default `gh` token lacks `read:user`, so private contributions arrive as a single count. That count is enough for a shared page. `gh auth refresh -s read:user` itemizes them, and it is the person's call to run.
+- A default `gh` token lacks `read:user`, so private contributions arrive as a single count and every `commits.*` fact describes public work only, while pull requests span both. That is enough for a shared page when the copy says "public commits". `gh auth refresh -s read:user` itemizes them, and it is the person's call to run.
 - Hours and days use the time zone passed to the collector. Without the right one, a night-owl card is a claim about UTC.
 
 ## What This Skill is NOT

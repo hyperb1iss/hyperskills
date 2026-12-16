@@ -2,7 +2,8 @@
  *
  *   window.wrapped.facts      everything under "facts" in the embedded data
  *   window.wrapped.get(path)  resolve "totals.commits", "profile.login", "story.any.key"
- *   window.wrapped.onCard(id, fn)  run fn(card, wrapped) each time that card is shown
+ *   window.wrapped.onCard(id, fn)  run fn(card, wrapped) each time that card is shown;
+ *                                  "cover" is the cover card, "*" is every card
  *   window.wrapped.still      true in card exports and under reduced motion: draw the final frame
  *
  * URL forms: #card-id or #3 opens on a card; ?export=card-id, ?export=3 or ?export=cover
@@ -26,9 +27,17 @@
     percent: (v) => `${Math.round(v * 100)}%`,
     fixed1: (v) => (Math.round(v * 10) / 10).toLocaleString("en-US"),
     hour: (v) => `${v % 12 || 12} ${v < 12 ? "a.m." : "p.m."}`,
+    time: (v) => {
+      const [hour, minute] = String(v).slice(11, 16).split(":");
+      return `${hour % 12 || 12}:${minute} ${hour < 12 ? "a.m." : "p.m."}`;
+    },
     date: (v) => `${MONTHS[+String(v).slice(5, 7) - 1]} ${+String(v).slice(8, 10)}`,
     month: (v) => MONTHS[+String(v).slice(5, 7) - 1],
     text: (v) => String(v),
+  };
+  const named = (card) => (card.hasAttribute("data-cover") ? "cover" : card.id);
+  const run = (card) => {
+    for (const [id, fn] of hooks) if (id === named(card) || id === "*") fn(card, api);
   };
   const format = (value, name) => (formats[name] || (typeof value === "number" ? formats.int : formats.text))(value);
   const COUNTED = new Set(["int", "compact", "percent", "fixed1"]);
@@ -80,14 +89,14 @@
       if (i === index) bar.classList.add("is-now");
     });
     bind(card);
-    for (const [id, fn] of hooks) if (id === card.id || id === "*") fn(card, api);
+    run(card);
     if (!exporting && card.id) history.replaceState(null, "", `#${card.id}`);
   }
 
   function activate(card) {
     card.classList.add("is-active");
     bind(card);
-    for (const [id, fn] of hooks) if (id === card.id || id === "*") fn(card, api);
+    run(card);
   }
 
   function find(target) {

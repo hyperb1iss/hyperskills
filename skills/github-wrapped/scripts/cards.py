@@ -321,9 +321,12 @@ def main() -> int:
             parts.append(f'<p align="center">{anchor(moving)}</p>')
         else:
             width = max(10, min(24, 96 // min(len(ids), 5)))
+            # Five fit a README row: the opening four and the last card, which is the summary.
+            row = list(zip(ids, names))
+            row = row if len(row) <= 5 else row[:4] + row[-1:]
             thumbs = [
                 anchor(f'<img src="wrapped/{file}" alt="{label}: {name}" width="{width}%">', f"#{name}")
-                for name, file in list(zip(ids, names))[:5]
+                for name, file in row
             ]
             parts.append('<p align="center">\n  ' + "\n  ".join(thumbs) + "\n</p>")
         snippet = args.embed / "README-snippet.md"

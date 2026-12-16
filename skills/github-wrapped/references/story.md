@@ -6,7 +6,7 @@ How to turn a year of records into something the person recognizes as theirs. Th
 
 Read in this order, and write nothing until the last step.
 
-1. **The shape of the year.** `calendar.by_month` and `prs.by_month` side by side. Where does volume change by a factor of two or more? Mark those months.
+1. **The shape of the year.** `calendar.by_month` and `prs.by_month` side by side. Where does volume change by a factor of two or more? Mark those months. A trailing year has thirteen month buckets, and its first and last are partial (`days` says how much of each is in the window), so a drop there is the calendar and not the person.
 2. **Where the work lived.** `commits.by_repo` and `prs.by_repo`. Which repository took the largest share, and was it there in the first month? `repos.created` dates the arrivals.
 3. **What the work was.** Read the pull request titles and commit headlines under `raw`, in date order, for the top three repositories. Titles say what the months were about: a rewrite, a launch, a migration, a long bug.
 4. **The turning points.** For each marked month, find what happened in the records: a repository created, a first release, a burst of deletions, a language that appears.
@@ -51,7 +51,7 @@ The cover (`data-cover`, 1200x630) is the summary recomposed for a landscape lin
 
 ## Order
 
-Hook, scale, place, then alternate reveal and texture so two charts never sit together. The turn belongs in the middle third. The largest reveal sits two or three cards from the end, then identity, then summary. Give a reveal seven seconds and a transition four.
+Hook, scale, place, then alternate reveal and texture, so two cards with the same kind of drawing never sit together. The turn belongs in the middle third. The largest reveal sits two or three cards from the end, then identity, then summary. Give a reveal seven seconds and a transition four.
 
 ## Copy
 
@@ -77,6 +77,8 @@ A comparison or a phrase's number is arithmetic on collected facts. Put it in `s
 ```
 
 Compute these with a script or a calculator, not in your head; then confirm each against the full file. A number written directly into card text is listed by `build.py` for exactly this check.
+
+The same file is where a value picked out of a long list belongs. An index into `releases.items` or `repos.created` points at a different entry after the next collection, so copy the release name or the date into `story.json` under a key, chosen by repository in a script. Indexes are for the short ranked lists, such as `prs.biggest.0`. A series the collector does not derive, such as one repository's commits by month, is computed from `raw` the same way; it may only draw on public or named repositories.
 
 ## Private sources
 

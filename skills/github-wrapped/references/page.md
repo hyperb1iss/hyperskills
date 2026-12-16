@@ -20,7 +20,7 @@ Only `dist/` and `embed/` ever leave the machine.
 
 - One `<main class="story">`. Each direct child `<section class="card" id="...">` is a card, played in document order. The id names the card's image (`03-rhythm.png`) and its deep link (`#rhythm`).
 - The stage is 1080x1920 CSS pixels at every window size; the player scales it. Lay out in pixels against that box, absolutely or with flex, and never with viewport units.
-- One `<section class="card" data-cover>` is a 1200x630 box outside the sequence, used for the link preview and the README cover.
+- One `<section class="card" data-cover>` is a 1200x630 box outside the sequence, used for the link preview and the README cover. It is hidden during play and takes the layout your styles give it in its own export.
 - Styles and scripts are inline in the page. Images and fonts are relative files beside it. Nothing loads from the network.
 - `data-seconds` on a card, or on `.story` as the default, sets how long it holds.
 
@@ -40,6 +40,7 @@ Only `dist/` and `embed/` ever leave the machine.
 | `percent` | 0.53 becomes `53%`                             |
 | `fixed1`  | `12,345.6`                                     |
 | `hour`    | 15 becomes `3 p.m.`                            |
+| `time`    | `2026-03-14T00:39-08:00` becomes `12:39 a.m.`  |
 | `date`    | `2026-03-14` becomes `March 14`                |
 | `month`   | `2026-03` becomes `March`                      |
 | `text`    | The value as written (the default for strings) |
@@ -73,7 +74,7 @@ Charts are yours to draw, as inline SVG or canvas, from the same embedded facts.
 </script>
 ```
 
-- `wrapped.onCard(id, fn)` runs each time that card opens, in play and in export. `"*"` matches every card.
+- `wrapped.onCard(id, fn)` runs each time that card opens, in play and in export. `"cover"` is the cover card, which has no id of its own, and `"*"` matches every card.
 - `wrapped.facts`, `wrapped.profile`, `wrapped.meta`, `wrapped.story`, `wrapped.get(path)`, and `wrapped.format(value, name)` read the data.
 - `wrapped.still` is true in exports and under reduced motion. Script-driven animation must check it and draw its last frame, since the CSS rule that freezes animations cannot reach a `requestAnimationFrame` loop.
 - Scale to the maximum of the series you draw, and give a zero day a visible resting shape, so an empty stretch reads as quiet and not as a rendering fault.
@@ -107,7 +108,7 @@ Add any other character the copy or a quoted headline uses, or it falls back to 
 
 It also prints `review` lines: numbers typed by hand in card text, each `--allow`ed term with how many times it appears and where, a missing cover, a missing `--base-url`. Check each hand-typed number against the full file, or move it into `story.json`.
 
-The embedded data cannot contain private text, because the collector removed it. The private-terms check is the backstop for what you type. It covers hidden repositories as `owner/name`, their names of four characters or more, their owners, people who appear only in private work, and private titles, headlines, and descriptions of twelve characters or more, matched without regard to case or to runs of spaces. It reads the source, the head tags the build generates (so a `--base-url` counts), the text of inlined SVG files, and the embedded data including `story.json`, each as written, with entities decoded, and as visible text with tags removed. `--allow` waives a term everywhere on the page, not one occurrence. The check does not catch a paraphrase, a nickname, a customer mentioned only inside a longer title, a short name such as `v2` written alone, or text drawn by a script at run time. Those are yours to keep off the page.
+The embedded data carries no text from a hidden repository, because the collector removed it. The private-terms check is the backstop for what you type. It covers hidden repositories as `owner/name`, their names of four characters or more, their owners, people who appear only in private work, and private titles, headlines, and descriptions of twelve characters or more, matched without regard to case or to runs of spaces. It reads the source, the head tags the build generates (so a `--base-url` counts), the text of inlined SVG files, and the embedded data including `story.json`, each as written, with entities decoded, and as visible text with tags removed. "The source" is all of it: a class name, an id, or a script variable spelled like a private term fails the build the same as copy does, so rename it. `--allow` waives a term everywhere on the page, not one occurrence. A person's name that public records already print as a word is left off the list, since it identifies nobody; a private repository's name and owner stay on it even then, and `--allow` is how an ordinary word among them is cleared. The check does not catch a paraphrase, a nickname, a customer mentioned only inside a longer title, a short name such as `v2` written alone, or text drawn by a script at run time. Those are yours to keep off the page.
 
 ## Export
 

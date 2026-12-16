@@ -33,8 +33,9 @@ body {
 .card.is-active {
   visibility: visible;
 }
-.card[data-cover] {
-  display: none;
+/* The cover sits out of the sequence; in its own export it takes whatever layout the story gives it. */
+.story:not(.is-cover) > .card[data-cover] {
+  display: none !important;
 }
 
 .gw-progress {
@@ -142,6 +143,5 @@ html.gw-export .story.is-cover {
   height: 630px;
 }
 html.gw-export .story.is-cover .card[data-cover] {
-  display: block;
   visibility: visible;
 }

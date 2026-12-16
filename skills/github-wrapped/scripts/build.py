@@ -39,7 +39,7 @@ SKIP_URL = re.compile(r"^(?:data:|#|mailto:|javascript:|about:)", re.I)
 CSS_URL = re.compile(r"url\(\s*(['\"]?)([^'\")]+)\1\s*\)")
 BASE64 = re.compile(r"data:[\w.+/-]+;base64,[A-Za-z0-9+/=]+")
 NUMBER = re.compile(r"\d[\d,.]*\d|\d")
-FORMATS = {"int", "compact", "percent", "fixed1", "hour", "date", "month", "text"}
+FORMATS = {"int", "compact", "percent", "fixed1", "hour", "time", "date", "month", "text"}
 # The only local files a page may pull in. Anything else next to the story, the data files
 # above all, stays out of the page however it is referenced.
 INLINE = {

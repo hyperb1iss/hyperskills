@@ -51,7 +51,7 @@ scripts/cards.py wrapped/dist/index.html --embed wrapped/embed --url "https://LO
 scripts/cards.py wrapped/dist/index.html --embed wrapped/embed --url "https://LOGIN.github.io/wrapped-2026/" --gif
 ```
 
-The kit is `embed/wrapped/` (the cover at 1200x630, each card at 540x960, and `wrapped.gif` with `--gif`) and `embed/README-snippet.md`. The snippet shows the cover full width, then either the animated GIF or a row of the first five cards, each linked to its card on the page.
+The kit is `embed/wrapped/` (the cover at 1200x630, each card at 540x960, and `wrapped.gif` with `--gif`) and `embed/README-snippet.md`. The snippet shows the cover full width, then either the animated GIF or a row of five cards (the first four and the last, which is the summary), each linked to its card on the page.
 
 To place it, replace the `wrapped/` folder in the profile repository with `embed/wrapped/` (delete the old folder first, so images from an earlier version do not stay published) and paste the snippet where the person wants it. The image paths are relative, so the folder and the README must sit together. Editing a profile README changes a public page: do it when asked, on a branch or directly as the person prefers, and leave the rest of their README alone.
 

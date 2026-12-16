@@ -276,7 +276,7 @@ RELEASE_FIELDS = """
 REPO_DETAIL = (
     """
   r%d: repository(owner: %s, name: %s) {
-    nameWithOwner isPrivate
+    nameWithOwner isPrivate viewerPermission
     releases(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {"""
     + RELEASE_FIELDS
     + """    }
@@ -444,7 +444,9 @@ def collect_releases(repos: list[str], start: datetime, end: datetime, max_pages
             gap(f"releases not collected for {len(chunk)} repositories", str(error)[:160])
             continue
         for entry in data.values():
-            if not entry:
+            # A release belongs to the year only where the person can push; a project that took
+            # one patch from them published its releases without them.
+            if not entry or entry.get("viewerPermission") not in ("ADMIN", "MAINTAIN", "WRITE"):
                 continue
             connection = entry.get("releases") or {}
             nodes = [n for n in connection.get("nodes") or [] if n]
@@ -592,11 +594,15 @@ class Privacy:
         own = {str(viewer.get(key) or "").lower() for key in ("login", "name")}
         shown: set[str] = set()
         concealed: set[str] = set()
+        public: list[str] = []
         for kind in RECORD_KINDS:
             for record in raw[kind]:
-                bucket = concealed if self.hidden(record["repo"]) else shown
+                hidden = self.hidden(record["repo"])
+                bucket = concealed if hidden else shown
                 for key in ("title", "headline", "description"):
                     text = record.get(key)
+                    if text and not hidden:
+                        public.append(text.lower())
                     if text and len(text) >= 12:  # shorter lines ("Fix tests") match ordinary copy
                         bucket.add(text)
                 people = list(record.get("reviewers") or []) + list(record.get("coauthors") or [])
@@ -613,11 +619,17 @@ class Privacy:
                 terms.add(name)
             if owner.lower() not in owners_shown:
                 terms.add(owner)
+        said = "\n".join(public)
         for text in concealed - shown:
             if not text.startswith("@"):
                 terms.add(text)
-            elif text[1:].lower() not in own:
-                terms.add(text[1:])
+                continue
+            person = text[1:]
+            # A name the public records already print as a word (an agent or a product, usually)
+            # identifies nobody, and the shareable data would trip its own check on it.
+            in_public = re.search(r"(?<![a-z0-9_])" + re.escape(person.lower()) + r"(?![a-z0-9_])", said)
+            if person.lower() not in own and not in_public:
+                terms.add(person)
         return sorted(terms, key=str.lower)
 
 
@@ -698,12 +710,14 @@ def derive(view: dict, zone, today: str) -> dict:
         return {"repo": record["repo"], "private": record["hidden"], **{key: record.get(key) for key in keys}}
 
     month_totals: Counter = Counter()
+    month_days: Counter = Counter()
     weekday_totals = [0] * 7
     for day, count in days:
         month_totals[day[:7]] += count
+        month_days[day[:7]] += 1
         weekday_totals[date.fromisoformat(day).weekday()] += count
     peak = max(days, key=lambda d: d[1]) if days else ("", 0)
-    months = [{"month": m, "count": c} for m, c in sorted(month_totals.items())]
+    months = [{"month": m, "count": c, "days": month_days[m]} for m, c in sorted(month_totals.items())]
     calendar = {
         "days": [list(day) for day in days],
         "active_days": sum(1 for _, count in days if count),
@@ -760,6 +774,7 @@ def derive(view: dict, zone, today: str) -> dict:
         "total": totals["commits"],
         "sampled": len(history),
         "repos": len(repo_rows),
+        "private_repos": sum(1 for repo in view["repos"] if repo.get("private") is not False),
         "by_repo": repo_rows,
         "by_language": [
             {"language": name, "color": language_color[name], "commits": value, "share": round(value / counted, 4)}
@@ -919,8 +934,8 @@ def collect(args: argparse.Namespace, start: datetime, end: datetime) -> tuple[d
     restricted = collection["restrictedContributionsCount"]
     if restricted and not any(repo["private"] for repo in repos):
         gap(
-            f"{restricted} private contributions are counted but not itemized; "
-            "`gh auth refresh -s read:user` lets the token itemize them"
+            f"{restricted} private contributions are counted but not itemized, so every commit fact "
+            "describes public work only; `gh auth refresh -s read:user` lets the token itemize them"
         )
 
     cache = args.out / CACHE_DIR
