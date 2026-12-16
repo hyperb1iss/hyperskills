@@ -9,7 +9,7 @@
 <!-- BEGIN GENERATED: skill-badge -->
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Skills-14-e135ff?style=for-the-badge&logo=anthropic&logoColor=white" alt="14 Skills">
+  <img src="https://img.shields.io/badge/Skills-15-e135ff?style=for-the-badge&logo=anthropic&logoColor=white" alt="15 Skills">
 </p>
 
 <!-- END GENERATED: skill-badge -->
@@ -69,6 +69,7 @@ Start where the uncertainty is. A clear bug can go straight to implementation; a
 | Raster asset from another harness      | codex-imagegen                                              |
 | Durable lessons from past sessions     | dream                                                       |
 | A product video that tests the product | demo-reel; cross-model-review for its verifiers             |
+| A year on GitHub, told as a story      | github-wrapped                                              |
 
 ## Process skills
 
@@ -168,6 +169,14 @@ Make a demo reel that doubles as an acceptance test of the real product. Every s
 /hyperskills:demo-reel
 ```
 
+### `github-wrapped`
+
+Tell one person's year on GitHub as a story they would post: a tap-through page of cards, an image of each card, a link that unfurls, and a strip for their profile README. The agent reads the year and writes and designs the story; bundled scripts collect through `gh` inside GitHub's rate limits, reduce private work to counts and aliases, play the story, export the cards, and refuse to build a page that names a private repository, mistypes a statistic, or loads anything from the network. Python and `gh` are the only requirements, plus any Chromium-family browser for the images.
+
+```text
+/hyperskills:github-wrapped
+```
+
 ## Domain skills
 
 ### `git`
@@ -198,11 +207,11 @@ The [September 2026 review](docs/library-review-2026-09.md) records the substant
 
 ## Development
 
-The checks use `uv` (Python and isolated PyYAML), Bash, Perl, and ffmpeg (for the demo-reel selftest). Markdown linting and formatting use the tools named in the Makefile.
+The checks use `uv` (Python and isolated PyYAML), Bash, Perl, and ffmpeg (for the demo-reel selftest). The github-wrapped selftest adds card screenshots when a Chromium-family browser is present. Markdown linting and formatting use the tools named in the Makefile.
 
 ```bash
 make check      # Parse manifests, YAML frontmatter, and bundled references
-make test       # Run validator, scanner, review-runner, and demo-reel regressions
+make test       # Run validator, scanner, review-runner, demo-reel, and github-wrapped regressions
 make all        # Run both checks and tests
 make lint       # Optional JSON, YAML, and Markdown lint tools
 make format     # Format tracked Markdown and JSON
