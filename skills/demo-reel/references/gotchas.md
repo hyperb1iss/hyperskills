@@ -52,5 +52,5 @@ Traps that real reels paid for, plus the ones this skill's scripts were built ar
 - **Untagged intermediates shift color** when mixed with tagged ones; use one color chain everywhere.
 - **`-color_primaries` and `-color_trc` alone did not tag the stream** in testing; `setparams` does.
 - **A camera move stepped at 24 Hz on a 60 fps timeline judders,** and effects stepping mid-shutter read as glitches.
-- **GitHub's README video preview is frame 0,** and README videos play only when uploaded through GitHub's web editor.
+- **GitHub's README video preview is frame 0,** and README videos play only from a GitHub attachment link (`--attach` on a pull request or comment, or the web editor).
 - **Browser cache can show the old README assets** when file names did not change; check in a private window before assuming an upload failed.

@@ -136,4 +136,4 @@ Music drives the edit when there is a score: let its cue sheet set the edit's ba
 
 ## Open on a picture
 
-GitHub, most players, and chat unfurls show frame 0 as the preview. Open on a composed title card, not a fade from black: a cut that fades in has a black preview (a frame 0 mean luma near 18 of 255); composing the card from frame 0 fixes it. `verify-mp4.sh` checks frame 0 by default. GitHub plays a README video only when the file was uploaded through its web editor (drag the MP4 into an issue or comment box and paste the resulting link).
+GitHub, most players, and chat unfurls show frame 0 as the preview. Open on a composed title card, not a fade from black: a cut that fades in has a black preview (a frame 0 mean luma near 18 of 255); composing the card from frame 0 fixes it. `verify-mp4.sh` checks frame 0 by default. GitHub plays a README video only when the file is a GitHub attachment: upload it to the README's pull request with `gh pr edit <n> --attach ./reel.mp4` and use the asset link it writes into the body.
