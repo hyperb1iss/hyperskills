@@ -41,6 +41,8 @@ When a parent PR squash-merges, its commits vanish from main's ancestry. A plain
 | Pushing fixes to an old branch             | Verify PR open-state first. A squash-merged PR's branch is dead                                                        |
 | Stacked chain                              | `gh stack sync` rebases layers onto what GitHub merged; land via `gh stack merge <top PR> --yes`, not `gh pr merge`    |
 
+`gh stack merge` reads a bare number as a stack number before a PR number, a stack number merges the whole stack, and `--yes` asks nothing. Before landing, read what will merge: `gh api repos/{owner}/{repo}/pulls/<top PR> --jq .stack` gives the stack's number and the PR's position, and `gh api repos/{owner}/{repo}/stacks/<stack number> --jq '[.pull_requests[].number]'` lists its PRs from the bottom. Merge only when every PR up to the top one is in the set that was approved.
+
 ## Pre-Surgery Ref Reality
 
 Local refs and the forge's view routinely disagree. Before any history surgery:
