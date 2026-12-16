@@ -44,3 +44,5 @@ One heavy account (about 33,000 contributions and 5,000 merged pull requests in 
 ## Independent review
 
 A different model family reviewed the first version on 2026-12-16 and returned fifteen confirmed defects, two of them leaks of private text into the shareable file (co-author names from private commits, and a private flag overwritten by a later record). Each is now a case in `scripts/selftest.sh`. The review traced code and ran small pure checks; it did not run the browser export or call GitHub.
+
+A closure pass by the same reviewer on the same day confirmed the two leaks closed and found more ways around the page check: the builder would inline any local file, the full data file included; two capitalizations of one repository name got separate privacy decisions; a private name in `--base-url` reached the generated head tags unscanned; and a term escaped the scan when JSON quoted it, a second space split it, or a tag ran it into the block before. Those, and the regressions the pass found in export cleanup and the blank-card check, are also selftest cases. The fixes to the closure findings were verified by those cases and by hand, not by a third review.

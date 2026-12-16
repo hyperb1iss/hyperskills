@@ -59,6 +59,7 @@ COAUTHOR = re.compile(r"^co-authored-by:\s*(.+?)\s*(?:<[^>]*>)?\s*$", re.I | re.
 
 _gaps: list[tuple[str, str]] = []  # (what a shared page may say, the detail kept in the full file)
 _gap_lock = threading.Lock()
+_gap_events = 0  # every shortfall, repeats included; the list above keeps one of each
 _requests = 0
 _zone_header = "UTC"
 _started = time.monotonic()
@@ -67,7 +68,9 @@ _started = time.monotonic()
 def gap(message: str, detail: str = "") -> None:
     """Record a shortfall. `message` reaches the shareable file, so it names no repository or person;
     names and raw error text go in `detail`, which stays in the full file."""
+    global _gap_events
     with _gap_lock:
+        _gap_events += 1
         if (message, detail) not in _gaps:
             _gaps.append((message, detail))
     say(f"  gap: {message}" + (f" ({detail})" if detail else ""))
@@ -265,14 +268,33 @@ query($owner: String!, $name: String!, $after: String) {
 }
 """
 
-REPO_DETAIL = """
+RELEASE_FIELDS = """
+      pageInfo { hasNextPage endCursor }
+      nodes { name tagName createdAt publishedAt isPrerelease isDraft }
+"""
+
+REPO_DETAIL = (
+    """
   r%d: repository(owner: %s, name: %s) {
-    nameWithOwner
-    releases(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
-      nodes { name tagName publishedAt isPrerelease isDraft }
-    }
+    nameWithOwner isPrivate
+    releases(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {"""
+    + RELEASE_FIELDS
+    + """    }
   }
 """
+)
+
+Q_RELEASES = (
+    """
+query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    releases(first: 100, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {"""
+    + RELEASE_FIELDS
+    + """    }
+  }
+}
+"""
+)
 
 
 # ---- collection ------------------------------------------------------------
@@ -348,7 +370,7 @@ def collect_search(login: str, kind: str, start: datetime, end: datetime, cache:
     # window at both ends and the exact timestamps decide what is kept.
     for span_start, span_end in by_month(start.date() - timedelta(days=1), end.date() + timedelta(days=1)):
         saved = cache / f"{login}-{kind.replace(' ', '-')}-{span_start}-{span_end}.json"
-        gaps_before = len(_gaps)
+        gaps_before = _gap_events
         try:
             if saved.exists():
                 nodes = json.loads(saved.read_text(encoding="utf-8"))
@@ -356,7 +378,7 @@ def collect_search(login: str, kind: str, start: datetime, end: datetime, cache:
                 nodes = search_range(base, field, span_start, span_end, kind)
                 # Only a finished, complete span is cached: not one still filling up, and not one
                 # that recorded a gap, or a rerun would load the short result as if it were whole.
-                if span_end < today - timedelta(days=1) and len(_gaps) == gaps_before:
+                if span_end < today - timedelta(days=1) and _gap_events == gaps_before:
                     saved.write_text(json.dumps(nodes), encoding="utf-8")
             for node in nodes:
                 moment = parse_time(node[stamp])
@@ -402,8 +424,14 @@ def collect_history(
     return commits
 
 
-def collect_releases(repos: list[str], start: datetime, end: datetime) -> list[dict]:
+def collect_releases(repos: list[str], start: datetime, end: datetime, max_pages: int = 20) -> list[dict]:
     releases = []
+
+    def more(connection: dict) -> bool:
+        """Newest first: another page matters only while this one has not reached the window start."""
+        created = [parse_time(n["createdAt"]) for n in connection.get("nodes") or [] if n]
+        return bool((connection.get("pageInfo") or {}).get("hasNextPage")) and bool(created) and min(created) >= start
+
     for offset in range(0, len(repos), 10):
         chunk = repos[offset : offset + 10]
         fields = "".join(
@@ -416,10 +444,24 @@ def collect_releases(repos: list[str], start: datetime, end: datetime) -> list[d
             gap(f"releases not collected for {len(chunk)} repositories", str(error)[:160])
             continue
         for entry in data.values():
-            nodes = ((entry or {}).get("releases") or {}).get("nodes") or []
-            dated = [parse_time(n["publishedAt"]) for n in nodes if n.get("publishedAt")]
-            if len(nodes) == 100 and dated and min(dated) >= start:
-                gap("a repository has more than 100 releases in the window; only the newest 100 are counted")
+            if not entry:
+                continue
+            connection = entry.get("releases") or {}
+            nodes = [n for n in connection.get("nodes") or [] if n]
+            owner, name = entry["nameWithOwner"].split("/", 1)
+            pages = 1
+            while more(connection):
+                if pages >= max_pages:
+                    gap(f"releases on one repository are counted for its newest {pages * 100} only", entry["nameWithOwner"])
+                    break
+                try:
+                    cursor = connection["pageInfo"]["endCursor"]
+                    connection = gql(Q_RELEASES, {"owner": owner, "name": name, "after": cursor})["repository"]["releases"]
+                except (GhError, KeyError, TypeError) as error:
+                    gap("older releases for one repository not collected", f"{entry['nameWithOwner']}: {str(error)[:120]}")
+                    break
+                nodes.extend(n for n in connection.get("nodes") or [] if n)
+                pages += 1
             for release in nodes:
                 published = release.get("publishedAt")
                 if not published or release.get("isDraft"):
@@ -428,7 +470,8 @@ def collect_releases(repos: list[str], start: datetime, end: datetime) -> list[d
                     releases.append(
                         {
                             "repo": entry["nameWithOwner"],
-                            "private": False,
+                            # Visibility as of this query, not as of when the repository was listed.
+                            "private": entry.get("isPrivate") is not False,
                             "tag": release["tagName"],
                             "name": release.get("name") or release["tagName"],
                             "at": published,
@@ -491,10 +534,12 @@ def collect_stars(start: datetime, end: datetime, max_pages: int = 40) -> tuple[
 # ---- privacy ---------------------------------------------------------------
 
 RECORD_KINDS = ("repos", "commits", "prs", "issues", "reviews", "created", "releases", "stars")
-# What a hidden record keeps is numbers, dates, language, and these few enumerated words.
-# Every free-text field is emptied in redact(), before any statistic is computed.
-TEXT_FIELDS = ("title", "headline", "url", "number", "description", "stars", "author", "tag", "name", "oid", "total")
-LIST_FIELDS = ("reviewers", "coauthors")
+# All a hidden record keeps: flags, dates, sizes, and the language. redact() empties every other
+# field, including ones this script does not know about, before any statistic is computed.
+KEPT_WHEN_HIDDEN = {
+    "private", "fork", "merge", "prerelease", "at", "createdAt", "mergedAt",
+    "commits", "additions", "deletions", "files", "comments", "language", "color",
+}  # fmt: skip
 KNOWN_TYPES = {"feat", "fix", "docs", "chore", "refactor", "test", "perf", "build", "ci", "style", "revert"}
 
 
@@ -503,16 +548,20 @@ class Privacy:
 
     def __init__(self, patterns: list[str]):
         self.patterns = patterns
+        # Keyed by lowercased owner/name: GitHub names are case-insensitive, so two spellings
+        # are one repository and share one decision.
         self.private: dict[str, bool] = {}
         self.weight: Counter = Counter()
         self.aliases: dict[str, str] = {}
+        self.spelling: dict[str, str] = {}
 
     @classmethod
     def of(cls, raw: dict, patterns: list[str]) -> "Privacy":
         privacy = cls(patterns)
         for kind in RECORD_KINDS:
             for record in raw[kind]:
-                repo = record["repo"]
+                repo = record["repo"].lower()
+                privacy.spelling.setdefault(repo, record["repo"])
                 # Private wins: a repository is public only when every record of it says so.
                 # A stale record or a missing flag must not unhide the rest.
                 privacy.private[repo] = privacy.private.get(repo, False) or record.get("private") is not False
@@ -523,9 +572,17 @@ class Privacy:
 
     def hidden(self, repo: str) -> bool:
         """True unless the repository is known to be public or the person named it."""
+        repo = repo.lower()
         if self.private.get(repo, True) is False:
             return False
-        return not any(fnmatch.fnmatchcase(repo.lower(), p.lower()) for p in self.patterns)
+        return not any(fnmatch.fnmatchcase(repo, p.lower()) for p in self.patterns)
+
+    def alias(self, repo: str) -> str:
+        return self.aliases[repo.lower()]
+
+    def named_aliases(self) -> dict[str, str]:
+        """Aliases under the names GitHub spells, for the agent-only file."""
+        return {self.spelling[repo]: alias for repo, alias in self.aliases.items()}
 
     def terms(self, raw: dict, viewer: dict) -> list[str]:
         """Strings from hidden work that must not appear in a shared page.
@@ -547,7 +604,8 @@ class Privacy:
         owners_shown = {r.split("/")[0].lower() for r in self.private if not self.hidden(r)} | own
         names_shown = {r.split("/")[1].lower() for r in self.private if not self.hidden(r)}
         terms = set()
-        for repo in self.aliases:
+        for key in self.aliases:
+            repo = self.spelling[key]
             owner, name = repo.split("/", 1)
             terms.add(repo)
             # A very short name ("v2", "api") matches ordinary text; it is checked as owner/name only.
@@ -564,26 +622,33 @@ class Privacy:
 
 
 def redact(raw: dict, privacy: Optional[Privacy]) -> dict:
-    """Copy the records, marking each `hidden` or not and emptying every text field of hidden ones.
+    """Copy the records, marking each `hidden` or not and emptying the hidden ones.
 
     This is the privacy boundary: derive() only ever sees the result, so a statistic cannot
-    quote a private repository however it is computed. With no `privacy`, nothing is hidden.
+    quote a private repository however it is computed. A hidden record keeps the fields in
+    KEPT_WHEN_HIDDEN and nothing else. With no `privacy`, nothing is hidden.
     """
     view = {"totals": raw["totals"], "calendar": raw["calendar"]}
     for kind in RECORD_KINDS:
         rows = []
         for record in raw[kind]:
-            if privacy is None or not privacy.hidden(record["repo"]):
-                rows.append({**record, "hidden": False})
-                continue
-            row = {**record, "repo": privacy.aliases[record["repo"]], "hidden": True}
-            row.update({field: None for field in TEXT_FIELDS if field in row})
-            row.update({field: [] for field in LIST_FIELDS if field in row})
+            row = dict(record)
+            row["hidden"] = privacy is not None and privacy.hidden(record["repo"])
             if kind == "commits":
                 match = CONVENTIONAL.match(record.get("headline") or "")
-                kind_of = match.group(1).lower() if match else None
-                row["type"] = kind_of if kind_of in KNOWN_TYPES else None
+                row["type"] = match.group(1).lower() if match else None
+                row["scope"] = match.group(2) if match else None
+                row["conventional"] = bool(match)
                 row["coauthored"] = bool(record.get("coauthors"))
+            if row["hidden"]:
+                for field, value in record.items():
+                    if field not in KEPT_WHEN_HIDDEN:
+                        row[field] = [] if isinstance(value, list) else None
+                row["repo"] = privacy.alias(record["repo"])
+                if kind == "commits":
+                    # The type survives only as one of the standard words; an odd prefix is text.
+                    row["type"] = row["type"] if row["type"] in KNOWN_TYPES else None
+                    row["scope"] = None
             rows.append(row)
         view[kind] = rows
     return view
@@ -670,18 +735,17 @@ def derive(view: dict, zone, today: str) -> dict:
     types: Counter = Counter()
     scopes: Counter = Counter()
     coauthors: Counter = Counter()
-    coauthored = 0
+    coauthored = conventional = 0
     for commit in history:
         moment = local(commit["at"])
         hours[moment.hour] += 1
         grid[moment.weekday()][moment.hour] += 1
-        match = CONVENTIONAL.match(commit["headline"] or "")
-        kind_of = commit["type"] if commit["hidden"] else (match.group(1).lower() if match else None)
-        if kind_of:
-            types[kind_of] += 1
-        if match and match.group(2):
-            scopes[match.group(2)] += 1
-        coauthored += bool(commit.get("coauthored") or commit["coauthors"])
+        if commit["type"]:
+            types[commit["type"]] += 1
+        if commit["scope"]:
+            scopes[commit["scope"]] += 1
+        conventional += commit["conventional"]
+        coauthored += commit["coauthored"]
         coauthors.update(commit["coauthors"])
     night = [c for c in history if local(c["at"]).hour < 5]
     latest = max(night, key=lambda c: (local(c["at"]).hour, local(c["at"]).minute), default=None)
@@ -710,7 +774,7 @@ def derive(view: dict, zone, today: str) -> dict:
         "last": commit_card(ordered[-1] if ordered else None),
         "types": top(types, 10, "type"),
         "scopes": top(scopes, 10, "scope"),
-        "conventional_share": round(sum(types.values()) / max(1, len(history)), 4),
+        "conventional_share": round(conventional / max(1, len(history)), 4),
         "coauthors": top(coauthors, 10),
         "coauthored_share": round(coauthored / max(1, len(history)), 4),
     }
@@ -766,7 +830,7 @@ def derive(view: dict, zone, today: str) -> dict:
         "reviewers": top(reviewers, 10, "login"),
     }
 
-    reviewed = Counter(review["author"] for review in view["reviews"] if review["author"])
+    reviewed = Counter(review["author"] for review in view["reviews"] if review.get("author"))
     star_days: Counter = Counter()
     for entry in view["stars"]:
         star_days.update(local(stamp).date().isoformat() for stamp in entry["at"])
@@ -802,7 +866,7 @@ def derive(view: dict, zone, today: str) -> dict:
             ],
             "created_count": totals["repos_created"],
             # Forks are made to send a patch somewhere else; "started" is what the person began.
-            "started": sum(1 for r in view["created"] if not r["fork"]),
+            "started": sum(1 for r in view["created"] if not r.get("fork")),
         },
         "releases": {
             "count": len(releases),
@@ -939,19 +1003,26 @@ def collect(args: argparse.Namespace, start: datetime, end: datetime) -> tuple[d
     else:
         say(f"commit history across {len(repos)} repositories")
         remaining = args.max_commits
+        short = False
         with ThreadPoolExecutor(max_workers=3) as pool:
             jobs = []
             for repo in sorted(repos, key=lambda r: -r["commits"]):
                 if remaining <= 0:
-                    gap(f"commit history stopped at the --max-commits budget of {args.max_commits}")
+                    short = True
                     break
                 budget = min(remaining, repo["commits"] + 100)
+                short = short or budget < repo["commits"]
                 remaining -= repo["commits"]
                 jobs.append(
                     pool.submit(collect_history, repo["repo"], repo["private"], viewer["id"], start, end, budget)
                 )
             for job in jobs:
                 commits.extend(job.result())
+        if short:
+            gap(
+                f"commit history stopped at the --max-commits budget of {args.max_commits}: "
+                "hours, commit types, and co-authors describe a sample"
+            )
         say(f"  commits read: {len(commits)}")
 
     say("releases")
@@ -1059,8 +1130,9 @@ def main() -> int:
         raw, profile, meta = previous["raw"], previous["profile"], previous["meta"]
         if zone_name != meta["time_zone"]:
             gap(f"day counts were collected in {meta['time_zone']}; only hours moved to {zone_name}")
-        for message, detail in zip(meta.get("gaps", []), meta.get("gap_details", [])):
-            gap(message, detail)
+        details = meta.get("gap_details") or []
+        for index, message in enumerate(meta.get("gaps") or []):
+            gap(message, details[index] if index < len(details) else "")
         meta = {**meta, "time_zone": zone_name}
     else:
         if not shutil.which("gh"):
@@ -1125,7 +1197,7 @@ def main() -> int:
         },
         "profile": profile,
         "facts": derive(redact(raw, None), zone, today),
-        "aliases": privacy.aliases,
+        "aliases": privacy.named_aliases(),
         "private_terms": privacy.terms(raw, profile),
         "raw": raw,
     }

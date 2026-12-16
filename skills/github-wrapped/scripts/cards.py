@@ -45,7 +45,9 @@ ON_PATH = [
     "brave-browser",
 ]
 MANIFEST = re.compile(r'<meta name="gw-(cards|cover)" content="([^"]*)">')
-OWN_OUTPUT = re.compile(r"\d\d-[a-z][a-z0-9-]*\.png|cover\.png|wrapped\.gif")
+# Written into every image this script makes, so a later run can tell its own files from
+# anything else in the folder.
+MARK = b"github-wrapped export"
 
 
 def find_browser(explicit: Optional[str]) -> Optional[str]:
@@ -76,16 +78,37 @@ def png_size(path: Path) -> tuple[int, int]:
     return struct.unpack(">II", header[16:24])
 
 
-def is_flat(path: Path) -> bool:
-    """True when the image is one flat color, which is what a card that never drew looks like.
+def unfilter(kind: int, line: bytes, above: bytes, step: int) -> bytes:
+    """Undo one PNG scanline filter. `above` is the decoded previous row, `step` the bytes per pixel."""
+    out = bytearray(line)
+    for i in range(len(out)):
+        left = out[i - step] if i >= step else 0
+        if kind == 1:
+            guess = left
+        elif kind == 2:
+            guess = above[i]
+        elif kind == 3:
+            guess = (left + above[i]) >> 1
+        else:
+            corner = above[i - step] if i >= step else 0
+            base = left + above[i] - corner
+            near = (abs(base - left), abs(base - above[i]), abs(base - corner))
+            guess = left if near[0] <= near[1] and near[0] <= near[2] else above[i] if near[1] <= near[2] else corner
+        out[i] = (out[i] + guess) & 255
+    return bytes(out)
 
-    Reads the PNG's filtered scanlines without decoding pixels: a flat image has only a
-    handful of distinct rows, whichever filter the encoder chose.
+
+def is_flat(path: Path) -> bool:
+    """True when every pixel is one color, which is what a card that never drew looks like.
+
+    Decodes rows until one differs from the first pixel, so a drawn card answers quickly.
+    A PNG layout a browser screenshot never uses is reported as not flat rather than guessed at.
     """
     data = path.read_bytes()
-    width, height = struct.unpack(">II", data[16:24])
-    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(data[25], 4)
-    stride = 1 + width * channels * max(1, data[24] // 8)
+    width, height, depth, color, _, _, interlace = struct.unpack(">IIBBBBB", data[16:29])
+    step = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
+    if depth != 8 or step is None or interlace:
+        return False
     packed, offset = b"", 8
     while offset < len(data):
         length, kind = struct.unpack(">I4s", data[offset : offset + 8])
@@ -93,21 +116,64 @@ def is_flat(path: Path) -> bool:
             packed += data[offset + 8 : offset + 8 + length]
         offset += 12 + length
     rows = zlib.decompress(packed)
-    return len({rows[row * stride : (row + 1) * stride] for row in range(height)}) <= 4
+    stride = width * step
+    still = bytes(stride - step)
+    above = bytes(stride)
+    wanted = None
+    for row in range(height):
+        start = row * (stride + 1)
+        kind, line = rows[start], rows[start + 1 : start + 1 + stride]
+        if kind == 0:
+            current = line
+        elif kind == 2 and not line.strip(b"\0"):
+            current = above
+        elif kind in (1, 4) and line[step:] == still and above == above[:step] * width:
+            # No change from the pixel to the left, under a row that is itself one color:
+            # the row repeats its first pixel, whichever of these two filters wrote it.
+            lead = line[:step] if kind == 1 else bytes((line[i] + above[i]) & 255 for i in range(step))
+            current = lead * width
+        else:
+            current = unfilter(kind, line, above, step)
+        wanted = wanted or current[:step] * width
+        if current != wanted:
+            return False
+        above = current
+    return True
+
+
+def stamp(path: Path) -> None:
+    """Mark an exported image as this script's own."""
+    data = path.read_bytes()
+    if path.suffix == ".png":
+        body = b"tEXt" + b"Software\0" + MARK
+        chunk = struct.pack(">I", len(body) - 4) + body + struct.pack(">I", zlib.crc32(body))
+        path.write_bytes(data[:33] + chunk + data[33:])  # straight after the 33-byte header
+    elif data.endswith(b";"):
+        path.write_bytes(data[:-1] + b"\x21\xfe" + bytes([len(MARK)]) + MARK + b"\0;")  # a GIF comment block
+
+
+def owned(path: Path) -> bool:
+    if path.suffix not in (".png", ".gif") or not path.is_file():
+        return False
+    data = path.read_bytes()
+    return MARK in data[:256] or MARK in data[-64:]
 
 
 def sweep(directory: Path) -> None:
     """Remove images an earlier export left here, so a card that was renamed, dropped, or
-    made private again cannot ride along in a folder that gets published whole."""
+    made private again cannot ride along in a folder that gets published whole. Only files
+    carrying this script's mark go; anything else in the folder is someone else's."""
     if directory.is_dir():
         for stale in directory.iterdir():
-            if OWN_OUTPUT.fullmatch(stale.name):
+            if owned(stale):
                 stale.unlink()
 
 
 def shoot(browser: str, page: Path, target: str, size: tuple[int, int], out: Path, profile: str) -> Optional[str]:
     """Screenshot one export view. Returns an error message, or None when the image is right."""
     out.parent.mkdir(parents=True, exist_ok=True)
+    if out.exists() and not owned(out):
+        return f"{out.name}: a file of that name is already there and this script did not write it; move it first"
     if out.exists():
         out.unlink()
     command = [
@@ -141,6 +207,7 @@ def shoot(browser: str, page: Path, target: str, size: tuple[int, int], out: Pat
             return f"{out.name}: the image is one flat color; the card did not draw"
     except (zlib.error, struct.error, IndexError) as error:
         return f"{out.name}: unreadable PNG ({error})"
+    stamp(out)
     return None
 
 
@@ -161,7 +228,10 @@ def main() -> int:
         return 4
     text = args.page.read_text(encoding="utf-8")
     # build.py records the cards it parsed, so this script never has to re-read the markup.
-    manifest = dict(MANIFEST.findall(text))
+    # Its tags open the <head>, so the first of each is the real one whatever the story holds.
+    manifest: dict[str, str] = {}
+    for key, value in MANIFEST.findall(text):
+        manifest.setdefault(key, value)
     ids = [name for name in manifest.get("cards", "").split(",") if name]
     cover = manifest.get("cover") == "yes"
     if not ids:
@@ -187,7 +257,7 @@ def main() -> int:
     written: list[str] = []
     sweep(out)
     stale_cover = args.page.parent / "cover.png"
-    if stale_cover.exists():
+    if owned(stale_cover):
         stale_cover.unlink()
     if args.embed:
         sweep(args.embed / "wrapped")
@@ -211,7 +281,10 @@ def main() -> int:
     if args.embed and not problems:
         kit = args.embed / "wrapped"
         link = (args.url.rstrip("/") + "/") if args.url else None
-        if args.gif:
+        if args.gif and (kit / "wrapped.gif").exists():
+            # The sweep took any earlier export, so a GIF still here is someone else's.
+            problems.append("wrapped.gif: a file of that name is already there and this script did not write it")
+        elif args.gif:
             listing = kit / "frames.txt"
             lines = []
             for file in names:
@@ -232,6 +305,7 @@ def main() -> int:
             if run.returncode != 0 or not gif.exists():
                 problems.append(f"wrapped.gif: ffmpeg failed ({run.stderr.strip()[-200:]})")
             else:
+                stamp(gif)
                 written.append(str(gif))
         alt = re.search(r"<title>(.*?)</title>", text, re.S | re.I)
         label = " ".join(alt.group(1).split()) if alt else "GitHub Wrapped"
@@ -242,7 +316,7 @@ def main() -> int:
         parts = ["<!-- GitHub Wrapped: copy the wrapped/ folder next to this README -->"]
         if cover:
             parts.append(anchor(f'<img src="wrapped/cover.png" alt="{label}" width="100%">'))
-        if args.gif:
+        if args.gif and not problems:
             moving = f'<img src="wrapped/wrapped.gif" alt="{label}, card by card" width="320">'
             parts.append(f'<p align="center">{anchor(moving)}</p>')
         else:

@@ -33,7 +33,7 @@ gh api "repos/$LOGIN/$SITE/pages" --jq '.status, .html_url'   # wait for "built"
 - A Pages site is reachable by anyone even when its repository is private, and Pages on a private repository needs a paid plan. A public repository is the plain choice.
 - `.nojekyll` skips the Jekyll build, which would otherwise ignore paths that begin with an underscore or a dot.
 - After the first deploy, open the address in a private window and paste it into a chat with yourself to see the unfurl. A preview cached before the image existed can stay stale for a while on some services.
-- To update, rebuild, export again, then `git add -A`, commit, and push. The export removes images from earlier runs, and `git add -A` carries those removals, so the site never keeps a card the new page dropped. The address does not change.
+- To update, rebuild, export again, then `git add -A`, commit, and push. The export removes its own images from earlier runs, and `git add -A` carries those removals, so the site never keeps a card the new page dropped. The address does not change.
 - Drop `--extra` when the story has no `story.json`.
 
 On an account whose profile site already exists (`LOGIN.github.io`), a project site still lives at `/SITE/`; a root-relative image path would resolve against the profile site instead, which is why the build writes absolute URLs.

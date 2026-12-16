@@ -11,9 +11,9 @@ What `scripts/collect.py` gathers, what each number means, and what to do about 
 
 Both carry the same fact paths, so a path found while reading the full file binds on the page. `raw` exists only in the full file. `.wrapped-cache/` beside them holds finished search months, private titles included; it stays local with the full file.
 
-Private records are redacted in one step before any statistic is computed, so no fact can quote them however it is derived. A hidden repository appears as `private repo 1`, `private repo 2`, in order of activity, with `private: true`. Every text field of its records is emptied: titles, headlines, links, numbers, commit ids, descriptions, star counts, reviewers, review authors, co-author names, and commit scopes. What stays is counts, line totals, hours, dates, language, and a commit's type when it is one of the standard words (`feat`, `fix`, `docs`, and so on); a private commit still counts toward `coauthored_share` without naming anyone. These are the story of private work that can be told.
+Private records are redacted in one step before any statistic is computed, so no fact can quote them however it is derived. A hidden repository appears as `private repo 1`, `private repo 2`, in order of activity, with `private: true`. Its records keep a fixed list of fields (flags, dates, line and file counts, comment counts, language) and everything else is emptied, whether or not the collector knows the field: titles, headlines, links, numbers, commit ids, descriptions, star counts, reviewers, review authors, co-author names, and commit scopes. A commit's type survives when it is one of the standard words (`feat`, `fix`, `docs`, and so on); a private commit still counts toward `coauthored_share` and `conventional_share` without its text. These are the story of private work that can be told.
 
-A repository is public only when every record of it says so. One private record, or a record with no flag, hides it everywhere, so a repository that changed visibility during the year stays hidden unless the person names it.
+A repository is public only when every record of it says so, under any capitalization of its name. One private record, or a record with no flag, hides it everywhere, so a repository that changed visibility during the year stays hidden unless the person names it.
 
 ## Fact paths
 
@@ -67,9 +67,9 @@ The collector finishes with whatever it could read and lists each shortfall unde
 | A month of pull requests or a repository's history missing | A query failed after retries                                                           | Rerun the same command; complete months are cached, so only the gap is collected                       |
 | A gap that names no repository                             | The shareable file never names one; the name is in `meta.gap_details` of the full file | Read the full file to see which repository it was                                                      |
 | History or stars skipped                                   | `--skip-history` or `--skip-stars` was passed                                          | Those facts are empty, not zero; leave their cards out                                                 |
-| Commit history stopped at the budget                       | More than `--max-commits` commits                                                      | Shares still hold. Raise the budget only when a card needs the tail                                    |
+| Commit history stopped at the budget                       | More than `--max-commits` commits, so at least one repository was read short           | Shares still hold. Raise the budget only when a card needs the tail                                    |
 | Review authors sampled                                     | Only the 100 most recent reviews carry an author                                       | Use `reviews.given` for the count; treat `reviews.authors` as recent collaborators                     |
-| Stars counted for the newest N only                        | A repository gained more stars than the paging limit                                   | Say "more than"                                                                                        |
+| Stars or releases counted for the newest N only            | A repository gained more stars, or published more releases, than the paging limit      | Say "more than"                                                                                        |
 
 ## Budget and reruns
 

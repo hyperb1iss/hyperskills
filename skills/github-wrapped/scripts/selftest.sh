@@ -78,6 +78,55 @@ file_has "the full file keeps the gap's detail" "$FULL" "acme-corp/payments-core
 file_has "a private co-author is on the leak list" "$FULL" '"Priya Confidential"'
 file_has "private commits still count as co-authored" "$SHARE" '"coauthored_share": 0.5'
 file_has "a merge one second under the hour counts as under an hour" "$SHARE" '"under_an_hour_share": 0.6'
+if "$PY" - "$HERE" "$FULL" "$SHARE" <<'EOF'
+import importlib.util, json, sys
+from datetime import datetime, timezone
+spec = importlib.util.spec_from_file_location("collect", sys.argv[1] + "/collect.py")
+collect = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(collect)
+full, share = (json.load(open(path, encoding="utf-8")) for path in sys.argv[2:4])
+
+# Hiding a commit's prefix must not change how many commits count as conventional.
+assert full["facts"]["commits"]["conventional_share"] == share["facts"]["commits"]["conventional_share"]
+
+# A hidden record keeps an allowlist: a field this script has never heard of is emptied too.
+raw = full["raw"]
+for pull in raw["prs"]:
+    pull["body"] = "a field from the future"
+    pull["labels"] = ["future-label"]
+view = collect.redact(raw, collect.Privacy.of(raw, []))
+hidden = [pull for pull in view["prs"] if pull["hidden"]]
+assert hidden and all(pull["body"] is None and pull["labels"] == [] for pull in hidden), hidden
+assert all(pull["body"] for pull in view["prs"] if not pull["hidden"])
+
+# Releases: visibility is read with the releases, and a full first page is followed, not guessed at.
+start, end = datetime(2025, 1, 1, tzinfo=timezone.utc), datetime(2025, 12, 31, tzinfo=timezone.utc)
+def release(stamp, tag):
+    return {"name": tag, "tagName": tag, "createdAt": stamp, "publishedAt": stamp, "isPrerelease": False, "isDraft": False}
+calls = []
+def fake(query, variables=None, attempts=4):
+    calls.append(variables)
+    if variables is None:
+        return {
+            "r0": {"nameWithOwner": "octo-example/busy", "isPrivate": False, "releases": {
+                "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+                "nodes": [release("2026-02-01T00:00:00Z", f"next-{n}") for n in range(100)]}},
+            "r1": {"nameWithOwner": "octo-example/turned-private", "isPrivate": True, "releases": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": [release("2025-06-01T00:00:00Z", "secret-tag")]}},
+        }
+    return {"repository": {"releases": {
+        "pageInfo": {"hasNextPage": True, "endCursor": "c2"},
+        "nodes": [release("2025-05-01T00:00:00Z", "v1.0.0"), release("2024-05-01T00:00:00Z", "v0.1.0")]}}}
+collect.gql = fake
+before = len(collect._gaps)
+found = collect.collect_releases(["octo-example/busy", "octo-example/turned-private"], start, end)
+tags = {item["tag"]: item["private"] for item in found}
+assert tags == {"v1.0.0": False, "secret-tag": True}, tags
+assert len(calls) == 2, calls  # one page past the first, then the window start was reached
+assert len(collect._gaps) == before, collect._gaps[before:]
+EOF
+then ok; else bad "redaction allowlist, conventional share, and release paging"; fi
 
 # One stale record calling the private repository public must not unhide it.
 STALE="$TMP/stale"
@@ -88,13 +137,23 @@ data = json.load(open(sys.argv[1]))
 data["raw"]["issues"].append({"repo": "acme-corp/payments-core", "private": False, "title": "An old public issue",
                               "url": "https://github.com/acme-corp/payments-core/issues/1",
                               "createdAt": "2025-02-02T00:00:00Z", "comments": 0})
+data["raw"]["issues"].append({"repo": "ACME-Corp/Payments-Core", "private": False, "title": "A shouted issue title",
+                              "url": "https://github.com/ACME-Corp/Payments-Core/issues/2",
+                              "createdAt": "2025-02-03T00:00:00Z", "comments": 9})
 del data["raw"]["reviews"][0]["private"]
 data["raw"]["reviews"][0]["repo"] = "octo-example/flagless"
+# A file from a run that recorded less: no author on a review, no fork flag, no gap details.
+del data["raw"]["reviews"][1]["author"]
+del data["raw"]["created"][0]["fork"]
+del data["meta"]["gap_details"]
 json.dump(data, open(sys.argv[2], "w"))
 EOF
 expect "rederive with conflicting and missing flags" 0 "$PY" "$HERE/collect.py" --rederive --out "$STALE"
 file_lacks "a conflicting public record does not unhide the repository" "$STALE/year.share.json" "payments-core"
+file_lacks "another spelling of the name is the same repository" "$STALE/year.share.json" "Payments-Core"
+file_lacks "and its title stays hidden" "$STALE/year.share.json" "shouted issue"
 file_lacks "a record with no privacy flag is hidden" "$STALE/year.share.json" "flagless"
+file_has "gaps survive a file with no details" "$STALE/year.share.json" "commit history for one repository not collected"
 file_has "share file aliases the private repository" "$SHARE" "private repo 1"
 file_has "share file keeps public names" "$SHARE" "octo-example/lanterns"
 file_has "private totals survive as counts" "$SHARE" '"merged_private": 1'
@@ -138,7 +197,29 @@ sed 's|contributions</p>|contributions, mostly on payments-<b>core</b></p>|' "$S
 expect "a private name split across tags fails" 1 "$PY" "$HERE/build.py" "$TMP/split.html" --facts "$SHARE" --full "$FULL" --out "$TMP/split/index.html"
 expect "an allowed term passes, on the record" 0 "$PY" "$HERE/build.py" "$TMP/leaky.html" --facts "$SHARE" --full "$FULL" --out "$TMP/allowed/index.html" --allow payments-core
 contains "the waiver is reported" "1 allowed by hand"
-contains "and every place it applies is shown" 'allowed private term "payments-core" appears here'
+contains "and where it applies is shown" 'allowed private term "payments-core" appears 1 time'
+
+# The same name reaching the page by other roads: a generated link-preview tag, a doubled space,
+# a split behind another block, and a quoted title that JSON would escape.
+expect "a private name in --base-url fails" 1 "$PY" "$HERE/build.py" "$STORY" --facts "$SHARE" --full "$FULL" --out "$TMP/url/index.html" \
+  --base-url https://example.org/payments-core/
+sed 's|contributions</p>|contributions, with Priya  Confidential</p>|' "$STORY" >"$TMP/spaced.html"
+expect "a private name with a doubled space fails" 1 "$PY" "$HERE/build.py" "$TMP/spaced.html" --facts "$SHARE" --full "$FULL" --out "$TMP/spaced/index.html"
+sed 's|contributions</p>|contributions</p><p><b>pay</b>ments-core</p>|' "$STORY" >"$TMP/behind.html"
+expect "a private name split behind another block fails" 1 "$PY" "$HERE/build.py" "$TMP/behind.html" --facts "$SHARE" --full "$FULL" --out "$TMP/behind/index.html"
+QUOTED="$TMP/quoted"
+mkdir -p "$QUOTED"
+"$PY" - "$HERE/fixtures/year.full.json" "$QUOTED" <<'EOF'
+import json, sys
+data = json.load(open(sys.argv[1]))
+data["raw"]["repos"][2]["description"] = 'The "Midnight" ledger plan'
+json.dump(data, open(sys.argv[2] + "/year.full.json", "w"))
+json.dump({"note": 'The "Midnight" ledger plan'}, open(sys.argv[2] + "/story.json", "w"))
+EOF
+expect "rederive with a quoted private description" 0 "$PY" "$HERE/collect.py" --rederive --out "$QUOTED"
+expect "a quoted private line in story.json fails" 1 "$PY" "$HERE/build.py" "$STORY" --facts "$QUOTED/year.share.json" --full "$QUOTED/year.full.json" \
+  --extra "$QUOTED/story.json" --out "$TMP/quoted-out/index.html"
+contains "the quoted line is named" 'Midnight'
 
 expect "the full file cannot be embedded" 1 "$PY" "$HERE/build.py" "$STORY" --facts "$FULL" --full "$FULL" --out "$TMP/full/index.html"
 contains "the wrong data file is named" "not the shareable file"
@@ -150,6 +231,8 @@ contains "the path is named" 'data-fact "totals.nope" has no value'
 
 sed 's|data-fact="totals.contributions"></span></p>|data-fact="prs.biggest.-1.additions"></span></p>|' "$STORY" >"$TMP/negative.html"
 expect "a negative list index fails the build" 1 "$PY" "$HERE/build.py" "$TMP/negative.html" --facts "$SHARE" --full "$FULL" --out "$TMP/negative/index.html"
+sed 's|data-fact="totals.contributions"></span></p>|data-fact="prs.biggest.00.additions"></span></p>|' "$STORY" >"$TMP/zeros.html"
+expect "an index the player would not read fails the build" 1 "$PY" "$HERE/build.py" "$TMP/zeros.html" --facts "$SHARE" --full "$FULL" --out "$TMP/zeros/index.html"
 sed 's|id="hours"|id="cover"|' "$STORY" >"$TMP/reserved.html"
 expect "a card named cover fails the build" 1 "$PY" "$HERE/build.py" "$TMP/reserved.html" --facts "$SHARE" --full "$FULL" --out "$TMP/reserved/index.html"
 contains "the reserved id is named" 'card id "cover"'
@@ -158,6 +241,28 @@ sed 's|</body>|<script src="https://cdn.example.com/x.js"></script></body>|' "$S
 expect "a network script fails the build" 1 "$PY" "$HERE/build.py" "$TMP/remote.html" --facts "$SHARE" --full "$FULL" --out "$TMP/remote/index.html"
 sed 's|background: #111;|background: #111 url(https://example.com/bg.png);|' "$STORY" >"$TMP/remote-css.html"
 expect "a network image in CSS fails the build" 1 "$PY" "$HERE/build.py" "$TMP/remote-css.html" --facts "$SHARE" --full "$FULL" --out "$TMP/remote-css/index.html"
+
+sed 's|</main>|<img srcset="data:image/png;base64,AAAA 1x, https://example.com/x.png 2x"></main>|' "$STORY" >"$TMP/srcset.html"
+expect "a network image behind a srcset fails the build" 1 "$PY" "$HERE/build.py" "$TMP/srcset.html" --facts "$SHARE" --full "$FULL" --out "$TMP/srcset/index.html"
+
+# Local files: images and fonts are inlined, the same one twice is fine, and nothing else gets in.
+SITE="$TMP/site"
+mkdir -p "$SITE/data"
+cp "$FULL" "$SITE/data/year.full.json"
+"$PY" - "$SITE/dot.png" <<'EOF'
+import struct, sys, zlib
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+open(sys.argv[1], "wb").write(png + chunk(b"IDAT", zlib.compress(b"\0\xff\x00\xff")) + chunk(b"IEND", b""))
+EOF
+sed 's|</main>|<img src="dot.png" alt=""><img src="dot.png" alt=""></main>|' "$STORY" >"$SITE/twice.html"
+expect "the same local image twice builds" 0 "$PY" "$HERE/build.py" "$SITE/twice.html" --facts "$SHARE" --full "$FULL" --out "$TMP/twice/index.html"
+file_lacks "and both uses are inlined" "$TMP/twice/index.html" 'src="dot.png"'
+sed 's|</main>|<img src="data/year.full.json" alt=""></main>|' "$STORY" >"$SITE/smuggle.html"
+expect "a data file referenced as an image fails the build" 1 "$PY" "$HERE/build.py" "$SITE/smuggle.html" --facts "$SHARE" --full "$FULL" --out "$TMP/smuggle/index.html"
+contains "the file is named" "not an image or a font"
+absent "and nothing is written" "$TMP/smuggle/index.html"
 
 sed 's|<p style="--i: 2">contributions</p>|<p style="--i: 2">across 37 projects</p>|' "$STORY" >"$TMP/typed.html"
 expect "a hand-typed number still builds" 0 "$PY" "$HERE/build.py" "$TMP/typed.html" --facts "$SHARE" --full "$FULL" --out "$TMP/typed/index.html"
@@ -169,9 +274,55 @@ expect "computed facts bind through --extra" 0 "$PY" "$HERE/build.py" "$TMP/extr
 expect "a missing story file is bad input" 4 "$PY" "$HERE/build.py" "$TMP/nope.html" --facts "$SHARE" --full "$FULL" --out "$TMP/x/index.html"
 
 # ---- cards: real screenshots when a browser exists ------------------------------
-mkdir -p "$TMP/dist/cards"
-: >"$TMP/dist/cards/09-retired.png"
+# The blank-card check reads pixels: every PNG row filter, flat and not, with no browser needed.
+if "$PY" - "$HERE" "$TMP" <<'EOF'
+import importlib.util, struct, sys, zlib
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("cards", sys.argv[1] + "/cards.py")
+cards = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cards)
+
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+def encode(pixels, kind, step=3):
+    """Filter rows of raw pixel bytes with one PNG filter type, the way an encoder would."""
+    out, above = b"", bytes(len(pixels[0]))
+    for row in pixels:
+        line = bytearray(row)
+        for i in range(len(row)):
+            left = row[i - step] if i >= step else 0
+            corner = above[i - step] if i >= step else 0
+            base = left + above[i] - corner
+            near = (abs(base - left), abs(base - above[i]), abs(base - corner))
+            paeth = left if near[0] <= near[1] and near[0] <= near[2] else above[i] if near[1] <= near[2] else corner
+            guess = (0, left, above[i], (left + above[i]) >> 1, paeth)[kind]
+            line[i] = (row[i] - guess) & 255
+        out += bytes([kind]) + bytes(line)
+        above = row
+    return out
+
+width, height = 40, 30
+flat = [bytes([18, 16, 26]) * width for _ in range(height)]
+two = [bytes([18, 16, 26]) * width for _ in range(height)]
+two[20] = bytes([18, 16, 26]) * 10 + bytes([225, 53, 255]) * 30
+for kind in range(5):
+    for name, pixels, want in (("flat", flat, True), ("two-color", two, False)):
+        path = Path(sys.argv[2]) / f"filter-{kind}-{name}.png"
+        body = chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        body += chunk(b"IDAT", zlib.compress(encode(pixels, kind))) + chunk(b"IEND", b"")
+        path.write_bytes(b"\x89PNG\r\n\x1a\n" + body)
+        assert cards.is_flat(path) is want, (kind, name)
+        assert not cards.owned(path)
+        cards.stamp(path)
+        assert cards.owned(path) and cards.is_flat(path) is want and cards.png_size(path) == (width, height)
+EOF
+then ok; else bad "blank-card check across PNG filters, and the ownership mark"; fi
+
+mkdir -p "$TMP/dist/cards" "$TMP/taken"
+: >"$TMP/dist/cards/07-mine.png"
 : >"$TMP/dist/cards/notes.txt"
+: >"$TMP/taken/01-open.png"
 "$PY" "$HERE/cards.py" "$DIST" --json >"$TMP/cards.out" 2>&1
 code=$?
 if [ "$code" = 3 ]; then
@@ -195,8 +346,17 @@ print("ok" if not bad else "wrong: " + ", ".join(bad))
 EOF
   )
   if [ "$sizes" = ok ]; then ok; else bad "card sizes ($sizes)"; fi
+  # A second export: a card left by the first is swept, files it never wrote are not, and a
+  # commented-out card list in the story does not replace the real one.
+  cp "$TMP/dist/cards/01-open.png" "$TMP/dist/cards/09-retired.png"
+  sed 's|</body>|<!-- <meta name="gw-cards" content="retired"> --></body>|' "$DIST" >"$TMP/dist/index.tmp" && mv "$TMP/dist/index.tmp" "$DIST"
+  expect "a second export over the first" 0 "$PY" "$HERE/cards.py" "$DIST"
   absent "an image from an earlier export is removed" "$TMP/dist/cards/09-retired.png"
-  if [ -e "$TMP/dist/cards/notes.txt" ]; then ok; else bad "a file the exporter did not write was removed"; fi
+  absent "a commented card list is ignored" "$TMP/dist/cards/01-retired.png"
+  if [ -e "$TMP/dist/cards/notes.txt" ] && [ -e "$TMP/dist/cards/07-mine.png" ]; then ok; else bad "a file the exporter did not write was removed"; fi
+  expect "a file already in the way is not overwritten" 1 "$PY" "$HERE/cards.py" "$DIST" --out "$TMP/taken"
+  contains "and the export says whose it is" "did not write it"
+  if [ ! -s "$TMP/taken/01-open.png" ]; then ok; else bad "the file in the way was replaced"; fi
   printf '%s\n' '<!doctype html><html><head><title>t</title><style>.card{background:#111}</style></head><body>' \
     '<main class="story"><section class="card" id="empty"></section></main></body></html>' >"$TMP/blank.html"
   expect "build a card that draws nothing" 0 "$PY" "$HERE/build.py" "$TMP/blank.html" --facts "$SHARE" --full "$FULL" --out "$TMP/blank/index.html"

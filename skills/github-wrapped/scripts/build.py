@@ -26,7 +26,6 @@ import argparse
 import base64
 import html
 import json
-import mimetypes
 import re
 import sys
 from html.parser import HTMLParser
@@ -41,6 +40,18 @@ CSS_URL = re.compile(r"url\(\s*(['\"]?)([^'\")]+)\1\s*\)")
 BASE64 = re.compile(r"data:[\w.+/-]+;base64,[A-Za-z0-9+/=]+")
 NUMBER = re.compile(r"\d[\d,.]*\d|\d")
 FORMATS = {"int", "compact", "percent", "fixed1", "hour", "date", "month", "text"}
+# The only local files a page may pull in. Anything else next to the story, the data files
+# above all, stays out of the page however it is referenced.
+INLINE = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+    ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+    ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf",
+}  # fmt: skip
+INDEX = re.compile(r"0|[1-9][0-9]*")
+PHRASING = re.compile(
+    r"</?(?:a|abbr|b|bdi|bdo|cite|code|del|dfn|em|font|i|ins|kbd|mark|q|s|samp|small|span|strong|sub|sup|u|var|wbr)\b[^>]*>",
+    re.I,
+)
 
 
 class Story(HTMLParser):
@@ -126,8 +137,8 @@ def resolve(space: dict, path: str) -> Any:
     value: Any = space
     for key in path.split("."):
         if isinstance(value, list):
-            # Digits only: Python would accept -1, the player's JavaScript would not.
-            if not key.isdigit() or int(key) >= len(value):
+            # Exactly what the player's JavaScript reads as an index: no sign, no leading zero.
+            if not INDEX.fullmatch(key) or int(key) >= len(value):
                 return None
             value = value[int(key)]
         elif isinstance(value, dict):
@@ -138,19 +149,31 @@ def resolve(space: dict, path: str) -> Any:
 
 
 def data_uri(path: Path) -> str:
-    kind = mimetypes.guess_type(path.name)[0] or {".woff2": "font/woff2", ".woff": "font/woff"}.get(
-        path.suffix.lower(), "application/octet-stream"
-    )
-    return f"data:{kind};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+    return f"data:{INLINE[path.suffix.lower()]};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+
+
+def strings(value: Any) -> list[str]:
+    """Every string in a JSON value, keys included, as a reader of the page would get them."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for key, item in value.items() for text in [key, *strings(item)]]
+    if isinstance(value, list):
+        return [text for item in value for text in strings(item)]
+    return []
 
 
 def find_leaks(views: list[str], terms: list[str], allowed: set[str]) -> tuple[list, list]:
     """Find private terms as whole words in any view of the page.
 
-    Returns (leaks, waived): each a list of (term, context). Inlined images and fonts are
+    Returns (leaks, waived): leaks are (term, context); waived are (term, count, contexts).
+    Runs of whitespace compare as one space on both sides. Inlined images and fonts are
     skipped: base64 is not readable text, and a short term would match inside it by chance.
     """
-    texts = [(BASE64.sub("data:", view), BASE64.sub("data:", view).lower()) for view in views]
+    texts = []
+    for view in views:
+        text = " ".join(BASE64.sub("data:", view).split())
+        texts.append((text, text.lower()))
     leaks, waived = [], []
     for term in terms:
         needle = " ".join(term.lower().split())
@@ -164,10 +187,11 @@ def find_leaks(views: list[str], terms: list[str], allowed: set[str]) -> tuple[l
             hits = list(pattern.finditer(lowered))
             if not hits:
                 continue
-            bucket = waived if needle in allowed else leaks
-            for hit in hits[: 5 if needle in allowed else 1]:
-                start, end = max(0, hit.start() - 40), min(len(text), hit.end() + 40)
-                bucket.append((term, " ".join(text[start:end].split())))
+            contexts = [text[max(0, hit.start() - 40) : hit.end() + 40] for hit in hits]
+            if needle in allowed:
+                waived.append((term, len(hits), contexts[:5]))
+            else:
+                leaks.append((term, contexts[0]))
             break
     return leaks, waived
 
@@ -250,6 +274,7 @@ def main() -> int:
     # Resources: remote ones fail the build, local images and fonts are inlined.
     base = args.story.resolve().parent
     page = source
+    drawings: list[str] = []  # the text of inlined SVG files, which is readable and gets scanned
 
     def inline(url: str, context: str) -> Optional[str]:
         if SKIP_URL.match(url):
@@ -264,23 +289,32 @@ def main() -> int:
         if not target.is_file():
             errors.append(f"{context} points at a missing file: {url}")
             return None
+        if target.suffix.lower() not in INLINE:
+            errors.append(f"{context} points at {url}, which is not an image or a font; nothing else is inlined")
+            return None
+        if target.suffix.lower() == ".svg":
+            drawings.append(target.read_text(encoding="utf-8", errors="replace"))
         return data_uri(target)
 
+    inlined: set[str] = set()
     for tag, name, url in story.loads:
+        if name == "srcset":
+            errors.append(f"<{tag} srcset> cannot be inlined; give the image one src")
+            continue
         if SKIP_URL.match(url):
             continue
         if tag in ("script", "iframe", "object", "embed") or (tag == "link" and not url.lower().endswith((".png", ".svg", ".ico"))):
             errors.append(f"<{tag} {name}=\"{url}\"> is a separate resource; inline scripts and styles in the page")
             continue
-        if name == "srcset":
-            errors.append(f"<{tag} srcset> cannot be inlined; give the image one src")
-            continue
+        written = f'{name}="{url}"'
+        if written in inlined:
+            continue  # the same file referenced again; one replacement covered every use
         replacement = inline(url, f"<{tag} {name}>")
         if replacement:
-            written = f'{name}="{url}"'
             if written not in page:
                 errors.append(f"<{tag} {name}> could not be inlined: write it as {name}=\"{url}\" in double quotes")
             page = page.replace(written, f'{name}="{replacement}"')
+            inlined.add(written)
     for sheet in story.styles:
         for match in CSS_URL.finditer(sheet):
             url = match.group(2).strip()
@@ -338,16 +372,28 @@ def main() -> int:
         tail = f'<script type="application/json" id="gw-facts">{blob}</script>\n<script id="gw-player-js">\n{player_js}</script>\n'
         page = page[: opening.end()] + top + page[opening.end() : closing.start()] + tail + page[closing.start() :]
 
-    # Scan what was authored and what is embedded, as written, with entities decoded, and as the
-    # visible text with tags removed, so a term is found however the markup spells it.
+    # Scan everything this build puts in the page that is not the player: the authored source,
+    # the generated head tags, inlined drawings, and the embedded data. Each is read as written,
+    # with entities decoded, as visible text (once with every tag dropped, once with only the
+    # inline ones dropped and a space for the rest, so a term split by a tag or run into the
+    # block before it is still found), and as the decoded JSON strings.
     allowed = {" ".join(term.lower().split()) for term in args.allow}
-    authored = source + "\n" + plain
-    visible = html.unescape(re.sub(r"<[^>]*>", "", source))
-    leaks, waived = find_leaks([authored, html.unescape(authored), visible], full.get("private_terms", []), allowed)
+    authored = "\n".join([source, *head, *drawings, plain])
+    markup = "\n".join([source, *drawings])
+    views = [
+        authored,
+        html.unescape(authored),
+        html.unescape(re.sub(r"<[^>]*>", "", markup)),
+        html.unescape(re.sub(r"<[^>]*>", "", PHRASING.sub("", markup).replace(">", "> "))),
+        "\n".join(strings(embedded)),
+    ]
+    leaks, waived = find_leaks(views, full.get("private_terms", []), allowed)
     for term, context in leaks:
         errors.append(f'private term "{term}" appears in the page: …{context}…')
-    for term, context in waived:
-        review.append(f'allowed private term "{term}" appears here: …{context}…')
+    for term, count, contexts in waived:
+        shown = " | ".join(f"…{context}…" for context in contexts)
+        more = f" (first {len(contexts)} shown)" if count > len(contexts) else ""
+        review.append(f'allowed private term "{term}" appears {count} time(s){more}: {shown}')
 
     receipt = {
         "ok": not errors,
