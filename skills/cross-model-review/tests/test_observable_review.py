@@ -731,6 +731,26 @@ class ObservableReviewTests(unittest.TestCase):
                 self.assertIsNone(status["final_file"])
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+    def test_cleanup_reaps_leader_before_probing_descendants(self) -> None:
+        from unittest.mock import Mock, patch
+
+        spec = importlib.util.spec_from_file_location("review_runner", RUNNER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        leader = Mock(pid=123)
+        leader.poll.side_effect = [None, -signal.SIGTERM]
+
+        def signal_group(pid, signum):
+            if signum == 0:
+                if leader.poll.call_count < 2:
+                    raise PermissionError("leader exiting")
+                raise ProcessLookupError
+
+        with patch.object(module.os, "killpg", side_effect=signal_group):
+            module.terminate_process_tree(leader)
+        leader.wait.assert_called_once()
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
     def test_cleanup_kills_term_ignoring_descendants_after_leader_exit(self) -> None:
         spec = importlib.util.spec_from_file_location("review_runner", RUNNER)
         module = importlib.util.module_from_spec(spec)

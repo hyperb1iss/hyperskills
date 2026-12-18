@@ -245,8 +245,8 @@ def terminate_process_tree(
     signal_group(signal.SIGTERM)
     deadline = time.monotonic() + grace_seconds
     while time.monotonic() < deadline:
-        process.poll()  # Reap the leader so its zombie cannot keep the group alive.
-        if not signal_group(0):
+        # macOS can return EPERM for a group probe while its leader exits.
+        if process.poll() is not None and not signal_group(0):
             break
         time.sleep(0.02)
     else:
