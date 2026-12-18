@@ -73,3 +73,22 @@ For the controlled Claude adapter, replace the synthetic configuration with:
 ```
 
 Adapter paths in that example assume a manifest under `evals/`. Authentication must work in the isolated trial environment; the runner does not copy personal credentials into trial homes. The model and binary placeholders must be replaced before execution.
+
+## Native Codex reviews
+
+The [history suite](review-history.json) runs read-only reviews through [the Codex adapter](../scripts/eval_codex.py). The CLI must support named permission profiles, native user skill discovery, JSON events and last-message capture. The manifest pins the requested model, effort and exact version output. Change them in a private manifest when the installation differs. Set an absolute `settings.codex_bin` if needed.
+
+Use trusted synthetic inputs in an isolated environment. The adapter starts with fresh HOME and CODEX_HOME directories. It does not copy a login. Supply an authorized `CODEX_API_KEY` to the CLI through the environment or an audited local launcher. The optional `settings.provider_url` selects a Responses endpoint using that variable. Never put credentials in the URL, manifest or launcher arguments. Include a custom launcher in `adapter_inputs`. The trial directory contains prompts, CLI events and generated answers. Keep it private. The runner and graders inherit the parent's environment.
+
+Before a live comparison, check the boundary on that host. Put a unique fact inside a disposable skill and a different canary next to the workspace. Verify from the CLI events that a discovery trial reads the skill and the sandbox denies the sibling read. Repeat without the skill and check which built-in skills remain. Named permission profiles are version-sensitive. A project root containing executable agent configuration can change the experiment. Keep instruction files under review inside the history, away from active configuration paths.
+
+```bash
+run=$(mktemp -d)
+python3 scripts/skill_eval.py plan evals/review-history.json --output "$run/plan.json" --repeats 2 --seed 734
+python3 scripts/skill_eval.py run "$run/plan.json" --output "$run/trials"
+python3 scripts/skill_eval.py report "$run/trials"
+```
+
+The baseline has no project skills. The explicit arm stages the requested skills and includes their text. Discovery stages the library under the trial user's `.agents/skills` with no synthetic catalog in the prompt. System skills can remain visible in all arms. The parent writes the final message to `review.json` for grading. A malformed review counts as a failed answer. A failed CLI turn is an adapter error.
+
+A successful command returning the complete entrypoint is positive evidence of a read. Partial, indirect or truncated reads can go unobserved. Preloading has its own field. A read does not establish that the skill caused a decision. The CLI can omit model identity and cost. Leave them unknown and report the requested model separately. See [the cases](cases/history/README.md) for the scoring limits.

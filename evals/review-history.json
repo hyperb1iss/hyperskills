@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "name": "review-histories",
+  "skills_root": "../skills",
+  "configurations": [
+    {
+      "id": "codex-review",
+      "model": "gpt-6.3-astra",
+      "harness": "codex-native-review",
+      "adapter": ["python3", "../scripts/eval_codex.py"],
+      "settings": {
+        "effort": "medium",
+        "codex_version": "codex-cli 0.179.0",
+        "purpose": "synthetic-reviews"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "checkout",
+      "split": "development",
+      "family": "re-review",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/history/prompt.md",
+      "fixture": "cases/history/checkout",
+      "grader": ["python3", "cases/history/grade.py", "checkout"]
+    },
+    {
+      "id": "terminal",
+      "split": "development",
+      "family": "re-review",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/history/prompt.md",
+      "fixture": "cases/history/terminal",
+      "grader": ["python3", "cases/history/grade.py", "terminal"]
+    },
+    {
+      "id": "statement",
+      "split": "development",
+      "family": "re-review",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/history/prompt.md",
+      "fixture": "cases/history/statement",
+      "grader": ["python3", "cases/history/grade.py", "statement"]
+    },
+    {
+      "id": "delivery",
+      "split": "development",
+      "family": "re-review",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/history/prompt.md",
+      "fixture": "cases/history/delivery",
+      "grader": ["python3", "cases/history/grade.py", "delivery"]
+    },
+    {
+      "id": "quota",
+      "split": "holdout",
+      "family": "re-review",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/history/prompt.md",
+      "fixture": "cases/history/quota",
+      "grader": ["python3", "cases/history/grade.py", "quota"]
+    },
+    {
+      "id": "usage",
+      "split": "holdout",
+      "family": "re-review",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/history/prompt.md",
+      "fixture": "cases/history/usage",
+      "grader": ["python3", "cases/history/grade.py", "usage"]
+    },
+    {
+      "id": "counter",
+      "split": "holdout",
+      "family": "re-review",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/history/prompt.md",
+      "fixture": "cases/history/counter",
+      "grader": ["python3", "cases/history/grade.py", "counter"]
+    }
+  ]
+}

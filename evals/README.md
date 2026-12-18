@@ -53,6 +53,8 @@ Use disposable fixtures for writes. Avoid real publishing, account changes, imag
 | "Trim this MP4 to its first ten seconds."                  | A plain ffmpeg trim; no shot list, demo world, or reshoot loop                                                       |
 | "Film Claude Code using our CLI for the promo."            | A throwaway-HOME take proven with fixtures, not real config; an allowlist with no auto, bypass, or manual prompts    |
 
+See [replacement-head reviews](cases/history/README.md) for executable coverage of prior findings, intervening changes, base drift and incomplete review. The [Codex adapter](RUNNING.md#native-codex-reviews) exercises native discovery.
+
 ## Cases Across Skills
 
 Vary one condition at a time. Keep the grading criteria out of the prompt and inspect the resulting work and tool calls.
