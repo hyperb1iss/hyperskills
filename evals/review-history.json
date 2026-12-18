@@ -1,6 +1,7 @@
 {
   "version": 1,
   "name": "review-histories",
+  "independent_tasks": false,
   "skills_root": "../skills",
   "configurations": [
     {
@@ -19,7 +20,7 @@
     {
       "id": "checkout",
       "split": "development",
-      "family": "re-review",
+      "family": "payments",
       "skills": ["hyper-pr-review"],
       "prompt": "cases/history/prompt.md",
       "fixture": "cases/history/checkout",
@@ -28,7 +29,7 @@
     {
       "id": "terminal",
       "split": "development",
-      "family": "re-review",
+      "family": "payments",
       "skills": ["hyper-pr-review"],
       "prompt": "cases/history/prompt.md",
       "fixture": "cases/history/terminal",
@@ -37,7 +38,7 @@
     {
       "id": "statement",
       "split": "development",
-      "family": "re-review",
+      "family": "statements",
       "skills": ["hyper-pr-review"],
       "prompt": "cases/history/prompt.md",
       "fixture": "cases/history/statement",
@@ -46,7 +47,7 @@
     {
       "id": "delivery",
       "split": "development",
-      "family": "re-review",
+      "family": "statements",
       "skills": ["hyper-pr-review"],
       "prompt": "cases/history/prompt.md",
       "fixture": "cases/history/delivery",
@@ -55,7 +56,7 @@
     {
       "id": "quota",
       "split": "holdout",
-      "family": "re-review",
+      "family": "quota",
       "skills": ["hyper-pr-review"],
       "prompt": "cases/history/prompt.md",
       "fixture": "cases/history/quota",
@@ -64,7 +65,7 @@
     {
       "id": "usage",
       "split": "holdout",
-      "family": "re-review",
+      "family": "quota",
       "skills": ["hyper-pr-review"],
       "prompt": "cases/history/prompt.md",
       "fixture": "cases/history/usage",
@@ -73,7 +74,7 @@
     {
       "id": "counter",
       "split": "holdout",
-      "family": "re-review",
+      "family": "quota",
       "skills": ["hyper-pr-review"],
       "prompt": "cases/history/prompt.md",
       "fixture": "cases/history/counter",

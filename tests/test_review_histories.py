@@ -12,6 +12,18 @@ spec.loader.exec_module(grade)
 
 
 class ReviewHistoryTests(unittest.TestCase):
+    def test_variants_share_a_history_and_split(self):
+        suite = json.loads((ROOT / 'review-history.json').read_text())
+        self.assertIs(suite['independent_tasks'], False)
+        groups = {}
+        for task in suite['tasks']:
+            groups.setdefault((task['family'], task['split']), set()).add(task['id'])
+        self.assertEqual(groups, {
+            ('payments', 'development'): {'checkout', 'terminal'},
+            ('statements', 'development'): {'statement', 'delivery'},
+            ('quota', 'holdout'): {'quota', 'usage', 'counter'},
+        })
+
     def test_cases_and_controls(self):
         tasks = json.loads((ROOT / 'review-history.json').read_text())['tasks']
         self.assertEqual({t['id'] for t in tasks}, set(grade.CASES))

@@ -84,10 +84,14 @@ Before a live comparison, check the boundary on that host. Put a unique fact ins
 
 ```bash
 run=$(mktemp -d)
-python3 scripts/skill_eval.py plan evals/review-history.json --output "$run/plan.json" --repeats 2 --seed 734
-python3 scripts/skill_eval.py run "$run/plan.json" --output "$run/trials"
-python3 scripts/skill_eval.py report "$run/trials"
+for split in development holdout; do
+  python3 scripts/skill_eval.py plan evals/review-history.json --split "$split" --output "$run/$split.json" --repeats 2 --seed 734
+  python3 scripts/skill_eval.py run "$run/$split.json" --output "$run/$split"
+  python3 scripts/skill_eval.py report "$run/$split"
+done
 ```
+
+Each arm has eight development trials and six holdout trials. The three families group variants of the same history. Set `"independent_tasks": false` in suites with related tasks to keep the per-task results and family means while suppressing task bootstrap intervals in reports and revision comparisons.
 
 The baseline has no project skills. The explicit arm stages the requested skills and includes their text. Discovery stages the library under the trial user's `.agents/skills` with no synthetic catalog in the prompt. System skills can remain visible in all arms. The parent writes the final message to `review.json` for grading. A malformed review counts as a failed answer. A failed CLI turn is an adapter error.
 

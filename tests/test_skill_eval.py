@@ -32,6 +32,20 @@ class EvaluationTests(unittest.TestCase):
     def save(self):
         self.suite.write_text(json.dumps(self.data))
 
+    def test_related_variants_keep_scores_without_an_independence_interval(self):
+        self.data['tasks'].append(dict(self.data['tasks'][0], id='variant'))
+        self.data['independent_tasks'] = False
+        self.save()
+        eval.plan(self.suite, self.plan, repeats=1)
+        eval.run(self.plan, self.run)
+        for summary in (eval.report(self.run), eval.compare(self.run, self.run)):
+            self.assertTrue(summary['comparisons'])
+            for row in summary['comparisons']:
+                self.assertEqual(set(row['task_deltas']), {'task', 'variant'})
+                self.assertIsNone(row['task_bootstrap_95_interval'])
+        independent = eval.summary_rows({('fake', 'explicit', 'code'): {'a': [1], 'b': [0]}})
+        self.assertEqual(independent[0]['task_bootstrap_95_interval'], [0, 1])
+
     def test_paired_execution_and_missing_pairs(self):
         frozen = eval.plan(self.suite, self.plan, repeats=2)
         self.assertEqual(len(frozen['trials']), 6)
