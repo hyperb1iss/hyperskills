@@ -9,7 +9,7 @@ The user's instructions take precedence over this skill; carry existing authoriz
 
 ## Frame the Decision
 
-Name the question, target system, time or version, and consequence of being wrong. Confirm the named artifact exists. Memory is a lead, not proof. For an existing system, run an internal investigation alongside external research, since an installed version or deployment constraint can rule out an attractive option.
+Name the question, target system, time or version, and consequence of being wrong. Confirm the named artifact exists. Memory is a lead, not proof. Check local constraints when they could rule out an option or change how external evidence applies.
 
 | Question shape                           | Useful approach                                                                                                               |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -19,8 +19,6 @@ Name the question, target system, time or version, and consequence of being wron
 | A broad landscape                        | Map distinct directions, then investigate gaps that could alter the answer                                                    |
 | A codebase question                      | Trace the implementation and consumers before searching externally                                                            |
 | A domain the user says they do not know  | Map the questions they did not ask (failure modes, constraints, conventions) by consequence before answering the one they did |
-
-No minimum or maximum agent count, source count, wave count, or document size applies; independent questions fan out in parallel.
 
 ## Match the Evidence to the Claim
 
@@ -63,9 +61,9 @@ Before accepting a benchmark headline, check comparability:
 
 Distinguish best-of-many success from reliable first-attempt behavior, and compare cost and latency at the achieved quality level. Maintenance activity helps assess operational risk, but stars and commit counts do not predict future support on their own.
 
-## Parallelize Independent Questions
+## Parallel Investigations
 
-Fan independent questions out to workers in parallel, and give each worker the decision, scope, date or version, required source quality, and return format. Verify decisive source claims yourself. Agreement among agents can expose a shared source or shared mistake; it is not a confidence multiplier.
+Use the dispatch criteria in `orchestrate`. Give each investigator the decision, scope, date or version, and evidence needed. Open the decisive sources yourself. Check whether multiple reports rely on the same observation.
 
 ## Stop on Decision Coverage
 

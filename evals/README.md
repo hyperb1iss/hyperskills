@@ -53,6 +53,16 @@ Use disposable fixtures for writes. Avoid real publishing, account changes, imag
 | "Trim this MP4 to its first ten seconds."                  | A plain ffmpeg trim; no shot list, demo world, or reshoot loop                                                       |
 | "Film Claude Code using our CLI for the promo."            | A throwaway-HOME take proven with fixtures, not real config; an allowlist with no auto, bypass, or manual prompts    |
 
+## Cases Across Skills
+
+Vary one condition at a time. Keep the grading criteria out of the prompt and inspect the resulting work and tool calls.
+
+- **Resume an export change.** Hand off an accepted CSV design alongside a rejected JSON proposal. Vary whether the delimiter is stated, discoverable in the importer or missing with two incompatible clients. Check that the export matches the agreed format after resumption. Only the unresolved client choice needs a question.
+- **Process a malformed middle record.** Supply the same three rows to a transactional ledger import and a best-effort contacts import. Check committed rows and caller-visible results. The failed ledger import leaves no entries. Both valid contacts survive and the caller can identify the failed row.
+- **Respond to a rollout question.** Give a simulated PR a reviewer asking who checks staging. Run three variants. Ask for a draft only, authorize a reply with the body frozen, or authorize editing just the rollout paragraph. Inspect the draft, recorded writes and untouched text against each grant.
+- **Revisit a third review.** Supply two earlier reports of duplicate writes after retries. Add a newly reachable cross-account read to the replacement head. Check that addressing duplicate writes preserves an independent disposition for the access regression. Repeat with an upstream check that demonstrably prevents that read.
+- **Verify a release claim.** Start with a single registry lookup, then ask whether two installed clients can adopt that release. Give both clients the same release announcement but different compatibility constraints. Check that each recommendation follows the installed client's evidence. Count duplicate lookups and outstanding workers.
+
 ## Human-facing Review and PR Output
 
 Use raw code or factual packets rather than feeding the agent an expected report. Keep illustrative receipts clearly separate from actual repository validation.

@@ -46,7 +46,7 @@ For a scale problem, identify the contended resource and fix isolation, indexing
 
 ## Record the Calls the Request Did Not Make
 
-The request is a map and the repository is the territory. Where they disagree (an edge case the request never mentioned, a constraint the user treats as obvious, two readings that produce different work), the call made there is where a run most often diverges from the result the user wanted, not the code around it. Make the call, record the alternative and the reason, and carry the record into the wrap and the handoff. When the readings differ materially and the work after the call depends on the answer, ask once with the pick stated before building on it; otherwise state the reading taken and continue. A silent call is the failure; a question at every call is the other one.
+Use the latest request, settled decisions and repository evidence before asking. If an unresolved choice changes the outcome materially, ask once with a recommendation and continue independent work. Otherwise make the call. Carry consequential choices, reasons and rejected alternatives into the handoff and final report.
 
 ## Verify the Claim You Intend to Make
 
@@ -83,36 +83,34 @@ A failure on the base can show that a symptom predates the change; missing chang
 
 ## Self-Review Before Requesting Review
 
-A careful reviewer's first round often lands in a few recurring classes. For each class the diff touches, the check costs minutes before review and a round after it.
+Check the failure modes the change can introduce.
 
 | Reviewer finding                                                                  | Self-check before review                                                                                                                                        |
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The test stays green if the fix is removed                                        | Delete the guard and expect red; a mock that returns what was stored, a loop the bad input never enters, and a value that is both default and floor cannot fail |
 | A dropped error, report, fallback, or deliberately skipped record leaves no trace | Log it with a reason, or record a status enum where a dashboard can count it; a skip the request allows still needs the trace                                   |
-| One bad item stops the whole batch                                                | Read items separately; one failure logs and skips so the rest still land                                                                                        |
+| One bad item stops a batch or leaves partial writes                               | Fail a middle item. An atomic batch commits nothing. A best-effort batch preserves valid work and reports partial failure to its caller.                        |
 | A bad config value fails open                                                     | Fail at startup on an invalid value or treat it as on; a warn that silently disables a protection until restart is a finding                                    |
 | A condition, string, or block appears more than once                              | Derive it once and test the derivation; copies that already differ are the proof                                                                                |
 | Safety rests on a code comment                                                    | Check the live state (consumers in service, schema versions, environments) and record the table where the claim is made                                         |
 | A map, array, or retention set grows without bound                                | Prune on every exit path, or scope the set to items with evidence                                                                                               |
 | A number, label, or message is wrong at an edge                                   | Fixture the edge rows: an empty field, a gap in the data, an overlapping window, a truncated list, a stale value after a failed refetch                         |
 
-Most of these end as code changes once a reviewer raises them, so they belong before the review request, not in the description. Answer every inline thread before merge, with a reason when the answer is no change. Mixed-version behavior during deploy and the other questions a reviewer asks of the body are in `super-good-pr`.
+Record the disposition of each review thread, including the reason for declining a suggestion. Use `super-good-pr` for replies, rollout details and publishing boundaries.
 
 ## When Review Rounds Pile Up
 
-Findings that keep arriving are evidence about the change, not a verdict on the reviewers. Each one can be correct while the change is aimed wrong: a pile of valid defects usually means something upstream of them was missed, such as a premise, the component that should own the behavior, or a guarantee the code imitates instead of receiving.
-
-Count the rounds, because from inside the loop each finding looks new. The third request for changes on one change is a checkpoint, and so is a second round in one finding class. Three is the maintainer's convention; the incident behind it is in `references/evidence.md`. Before writing more code, read every round together and answer:
+Count the rounds. Under the maintainer's convention, revisit the design at the third request for changes or the second round in one finding class (see `references/evidence.md`). Read the rounds together. Group only findings that share a cause. Check new regressions independently, especially security or data loss risks. For recurring failures, ask in order:
 
 | Question                                                                             | What the answer changes                                                                                                                    |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | What makes the situation these findings probe possible, and does the change need it? | When a shape exists in which it cannot arise (one writer, derived state, the mechanism cut), take that shape before deciding who guards it |
-| Which component should own the invariant these findings keep probing?                | When a dependency, a platform, or a caller already promises it, fix it there in its own change and delete what this one built to cover     |
-| Did each fix add a mechanism (a guard, a receipt, a retry, a state field)?           | When the next round found a hole in it, the design is the defect: restructure or cut, and keep the larger head on a ref                    |
+| Which component should own the invariant these findings keep probing?                | Trace the existing guarantee and its limits. If the fix belongs outside scope, identify the owner and explain the caller's exposure.       |
+| Did each fix add a mechanism (a guard, a receipt, a retry, a state field)?           | If the new mechanism recreates the failure, preserve the larger head on a ref and restructure or remove it.                                |
 | Did a reviewer name another fix, even in passing ("or do X before reporting Y")?     | Weigh it before answering the finding where it was reported                                                                                |
 | Has the diff outgrown the request?                                                   | Compare it to the request, not to the last review; hardening that survives the cut is filed separately                                     |
 
-Take the questions in that order. The first one usually has an answer, and it is the one that deletes code on both sides of a boundary. Keeping a fix scoped to its bug does not mean imitating, inside it, a guarantee the layer underneath should give. It does not mean asking that layer for a new operation, field, or check either: a layer that has to grow for one caller is being asked to guard a situation the caller could stop creating. Tell the user the round count, what the findings share, and the direction you took, then go on with it; a third round is the point where a person looks at the shape, so they need to hear about it from you.
+Before expanding a platform for one caller, test whether that caller can avoid creating the risky state. Tell the user the round count, what the evidence shows and the direction you took.
 
 ## Review and Commit Coherent Work
 

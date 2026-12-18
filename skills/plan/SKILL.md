@@ -28,7 +28,7 @@ Inspect repository status and relevant diffs, and locate the real verification c
 - Affected interfaces, ownership, and compatibility obligations.
 - Uncertainty that could invalidate the work.
 - Explicit constraints, non-goals, and user corrections, with requirements ("must") kept distinct from preferences stated casually.
-- Constraints the user treats as obvious and left unsaid: a convention, a taste, an integration they assume. Where two readings produce materially different work, ask once with the pick stated; otherwise record the reading taken.
+- Prior decisions and their reasons. Separate accepted choices from proposals. Check unresolved questions against the project first. If the remaining interpretations require materially different work, ask once with a recommendation.
 
 Treat an inherited plan as a hypothesis: recheck consequential claims against the current tree before executing them. When a premise fails, update the plan itself, because a detached comment leaves the executor on stale instructions.
 
@@ -72,7 +72,7 @@ File separation does not prove independence: two modules can share a schema, gen
 
 Select one authoritative plan and link it from the project's tracker rather than duplicating it across chat, repository files, and memory. Do not create or commit planning documents merely because work spans sessions. A plan is read by a human and a future session, not by the model that wrote it: keep it to the decisions, contracts, and open calls, and when the host renders rich artifacts, put each open question beside the diagram or snippet it concerns.
 
-A checkpoint records the current revision, completed outcomes and evidence, active ownership, pending decisions, and the exact next step. On resumption, re-read the checkpoint and inspect live state; notes describe a past state.
+A checkpoint records the current revision, completed outcomes and evidence, active ownership, settled and open decisions, and the exact next step. On resumption, reconcile the checkpoint with the latest request and live state. Reopen a settled choice only when a requirement or its supporting evidence has changed.
 
 ## Replan Without Losing the Goal
 

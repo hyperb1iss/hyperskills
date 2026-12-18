@@ -29,7 +29,7 @@ Translate taste into examples and observations. For "smooth," identify the inter
 
 Treat the user's hunch as a hypothesis: a decisive check can confirm part of it and reject the rest, so report both. Do not downgrade an explicit "use X" to a preference because it was written casually; if it conflicts with feasibility, say so before designing around it.
 
-Elicit what the user knows but did not write. A prompt is a map of the problem, and the user holds constraints, taste, and context they treat as obvious; a wrong guess at those costs a rebuilt slice. When the user signals ambiguity or a picture they cannot describe, interview them: a chain of specific, answerable questions through the host's question tool, or a rendered artifact that puts each question beside the diagram, snippet, or option it concerns. Stop when answers stop changing the design. For taste-driven work, distinct rendered directions are the interview: name the style of each so the user gains the vocabulary to steer, and treat the first pass as a probe. When the user says they do not know the domain, open with the questions they did not ask, ranked by consequence, before any recommendation.
+Check prior answers and discoverable constraints first. Ask the user about the remaining choices that would change the design. For visual work, show distinct directions and name each style so the user can steer. Put a question beside the diagram or example it concerns. When the user is new to the domain, start with the risks they may have missed, ranked by consequence.
 
 ## Compare the Alternatives That Matter
 
@@ -57,7 +57,7 @@ Reviewer agreement is not proof, since reviewers may share training, sources, or
 
 Recommend the best-supported direction with its main tradeoff and next action, or keep exploration open when that is the deliverable.
 
-For a durable decision, record the choice, rationale, rejected alternative worth remembering, evidence, and reconsideration trigger in configured project memory. Preserve deliberately open decisions and user corrections verbatim when paraphrase would narrow them.
+Pass on what the user chose, what you recommend, and what remains open. Preserve corrections verbatim when paraphrasing would narrow them. For durable decisions, record the rationale, evidence, relevant alternatives and what would reopen the choice in configured project memory.
 
 Route unresolved factual questions to `research`, complex execution to `plan`, and a clear bounded change to `implement`; these are optional compositions, not a mandatory pipeline.
 
