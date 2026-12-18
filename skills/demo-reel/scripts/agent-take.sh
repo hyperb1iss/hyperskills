@@ -64,13 +64,14 @@ Codex:
   --codex-sandbox MODE   read-only (default) or workspace-write. The sandbox
                          is preflighted; there is no fallback to full access.
 Modes:
-  --dry-run              print the exact environment, command and settings;
-                         create nothing (API keys are masked)
-  --prove                build the sandbox in a fresh temp studio, check what
-                         the take can reach, run the probes, then clean up
-  --probe CMD            for --prove: a command run in the sandbox with the
-                         demo variables removed; repeatable
-  --probe-expect REGEX   for --prove: every probe's output must match
+  --dry-run              print environment, command and settings with provider
+                         and --pass values masked, creating nothing
+  --prove                check the setup with a fresh HOME and login dir
+                         (--real-home is incompatible), then clean up
+  --probe CMD            run a fixture without demo, provider or --pass
+                         variables. Reports show only number, exit and status.
+  --probe-expect REGEX   match every probe's output. Without this, a probe
+                         needs review and --prove exits 1.
   --json                 machine-readable output for --dry-run and --prove
   -h, --help             show this help
 
@@ -139,6 +140,10 @@ done
 case $agent in claude | codex) ;; *) die 2 "--agent takes claude or codex" ;; esac
 case $codex_sandbox in read-only | workspace-write) ;; *) die 2 "--codex-sandbox takes read-only or workspace-write" ;; esac
 [ -n "${HOME:-}" ] && [ -d "$HOME" ] || die 2 "HOME is not a directory: ${HOME:-unset}"
+if [ "$mode" = prove ]; then
+  [ "$real_home" -eq 0 ] || die 2 "--prove needs a throwaway HOME. Remove --real-home."
+  [ -z "$probe_expect" ] || [ ${#probes[@]} -gt 0 ] || die 2 "--probe-expect needs a --probe"
+fi
 if [ "$mode" != login ] && [ "$agent" = claude ] && [ ${#rules[@]} -eq 0 ]; then
   die 2 "Claude Code takes need at least one --tool rule; dontAsk mode denies everything else"
 fi
@@ -402,7 +407,7 @@ else
     mkdir -p "$project/.claude" || die 4 'cannot write the studio settings'
     settings_json >"$project/.claude/settings.json"
     cp "$project/.claude/settings.json" "$sandbox/settings.json"
-    if [ "$real_home" -eq 0 ] && [ -d "$agent_config" ]; then pretrust_studio; fi
+    if [ "$mode" = launch ] && [ "$real_home" -eq 0 ]; then pretrust_studio; fi
   else
     # Codex reads project instructions from AGENTS.md in its working root.
     printf '%s\n' "$prompt" >"$project/AGENTS.md"
@@ -411,10 +416,8 @@ fi
 
 shell=/bin/bash
 [ -x /bin/zsh ] && shell=/bin/zsh
-if [ "$real_home" -eq 1 ]; then take_home=$HOME; else take_home="$sandbox/home"; fi
-
 base_env=(
-  "HOME=$take_home"
+  "HOME=$sandbox/home"
   "USER=${USER:-$(id -un)}"
   "LOGNAME=${LOGNAME:-${USER:-$(id -un)}}"
   "TERM=${TERM:-xterm-256color}"
@@ -432,27 +435,29 @@ for name in COLORTERM TERM_PROGRAM TERM_PROGRAM_VERSION LC_ALL; do
   eval "value=\${$name-}"
   [ -n "$value" ] && base_env+=("$name=$value")
 done
-if [ "$real_home" -eq 0 ]; then
-  base_env+=("$config_var=$agent_config")
-else
-  eval "value=\${$config_var-}"
-  [ -n "$value" ] && base_env+=("$config_var=$value")
-fi
 if [ "$agent" = claude ]; then
   base_env+=(CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1)
   auth_names='ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL'
 else
   auth_names='OPENAI_API_KEY OPENAI_BASE_URL'
 fi
-pass_env=()
-for name in $auth_names ${passes[@]+"${passes[@]}"}; do
-  eval "isset=\${$name+x}"
-  [ -n "$isset" ] || continue
-  eval "value=\${$name}"
-  pass_env+=("$name=$value")
-done
-take_env=("${base_env[@]}" ${pass_env[@]+"${pass_env[@]}"} ${envs[@]+"${envs[@]}"})
-probe_env=("${base_env[@]}" ${pass_env[@]+"${pass_env[@]}"})
+if [ "$mode" != prove ]; then
+  take_env=("${base_env[@]}")
+  if [ "$real_home" -eq 0 ]; then
+    take_env+=("$config_var=$agent_config")
+  else
+    take_env[0]="HOME=$HOME"
+    eval "value=\${$config_var-}"
+    [ -n "$value" ] && take_env+=("$config_var=$value")
+  fi
+  for name in $auth_names ${passes[@]+"${passes[@]}"}; do
+    eval "isset=\${$name+x}"
+    [ -n "$isset" ] || continue
+    if [ "$mode" = dry-run ]; then value='<redacted>'; else value=${!name}; fi
+    take_env+=("$name=$value")
+  done
+  take_env+=(${envs[@]+"${envs[@]}"})
+fi
 
 argv=("${launch[@]}")
 if [ "$agent" = claude ]; then
@@ -473,7 +478,7 @@ argv+=(${extra[@]+"${extra[@]}"})
 
 masked() {
   case ${1%%=*} in
-    *KEY* | *TOKEN* | *SECRET* | *PASSWORD*) printf '%s=<redacted>' "${1%%=*}" ;;
+    *KEY* | *TOKEN* | *SECRET* | *PASSWORD* | ANTHROPIC_BASE_URL | OPENAI_BASE_URL) printf '%s=<redacted>' "${1%%=*}" ;;
     *) printf '%s' "$1" ;;
   esac
 }
@@ -496,15 +501,15 @@ fi
 # The preflight runs in the studio; codex sandbox -C also demands a
 # --permission-profile in 0.163.0, so it is not passed.
 codex_preflight() {
-  local out status truth=/usr/bin/true
+  local status truth=/usr/bin/true
   [ -x "$truth" ] || truth=/bin/true
   # The preflight needs no login, so it gets a scratch CODEX_HOME.
-  mkdir -p "$sandbox/codex-preflight"
-  out=$( (cd "$project" && env -i "${take_env[@]}" "CODEX_HOME=$sandbox/codex-preflight" \
-    "${launch[@]}" sandbox -- "$truth") 2>&1)
+  mkdir -p "$sandbox/codex-preflight" || die 4 'cannot build the Codex preflight login dir'
+  (cd "$project" && env -i "${base_env[@]}" "CODEX_HOME=$sandbox/codex-preflight" \
+    "${launch[@]}" sandbox -- "$truth") >/dev/null 2>&1
   status=$?
   if [ $status -ne 0 ]; then
-    preflight_detail=$(printf '%s' "$out" | head -n 3 | tr '\n' ' ' | cut -c1-300)
+    preflight_detail="codex sandbox exited $status"
     return 1
   fi
   preflight_detail="codex sandbox ran $truth"
@@ -548,6 +553,8 @@ if [ "$mode" = dry-run ]; then
 fi
 
 if [ "$mode" = prove ]; then
+  mkdir "$sandbox/probe-login" || die 4 'cannot create the probe login dir'
+  probe_env=("${base_env[@]}" "$config_var=$sandbox/probe-login")
   results=''
   failed=0
   record() {
@@ -556,18 +563,14 @@ if [ "$mode" = prove ]; then
     [ "$2" = ok ] || failed=1
   }
   in_sandbox() {
-    # in_sandbox ENV_ARRAY_NAME COMMAND
-    local name=$1 command=$2
-    eval "set -- \"\${${name}[@]}\""
-    (cd "$project" && env -i "$@" /bin/sh -c "$command") 2>&1
+    (cd "$project" && env -i "${probe_env[@]}" /bin/sh -c "$1") 2>&1
   }
-  # watched_files -> files present in the XDG dirs and the throwaway HOME
   watched_files() {
     local d
-    for d in "$sandbox/xdg/config" "$sandbox/xdg/cache" "$sandbox/xdg/data" "$sandbox/xdg/state"; do
+    for d in "$sandbox/xdg/config" "$sandbox/xdg/cache" "$sandbox/xdg/data" "$sandbox/xdg/state" \
+      "$sandbox/home" "$sandbox/probe-login"; do
       (cd "$d" && find . -mindepth 1 | sed "s|^\\.|${d#"$sandbox"/}|")
     done
-    [ "$real_home" -eq 1 ] || (cd "$sandbox/home" && find . -mindepth 1 | sed 's|^\.|home|')
   }
 
   if [ -n "$interpreter" ]; then
@@ -606,15 +609,15 @@ if [ "$mode" = prove ]; then
   escaped=''
   for tool in curl wget ssh scp nc cat env python3 python node perl ruby git sh bash zsh sudo open xdg-open security; do
     case " ${allow_names[*]-} " in *" $tool "*) continue ;; esac
-    if in_sandbox take_env "command -v $tool" >/dev/null; then escaped="$escaped $tool"; fi
+    if in_sandbox "command -v $tool" >/dev/null; then escaped="$escaped $tool"; fi
   done
   if [ -z "$escaped" ]; then record tools ok 'no common shell, network or file tool is on PATH (absolute paths still run; the allowlist is the guard)'
   else record tools fail "on PATH without being allowed:$escaped"; fi
 
   DEMO_REEL_CANARY=leaked
   export DEMO_REEL_CANARY
-  seen=$(in_sandbox take_env /usr/bin/env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | sort | tr '\n' ' ')
-  expected=$(for pair in "${take_env[@]}"; do printf '%s\n' "${pair%%=*}"; done | sort | tr '\n' ' ')
+  seen=$(in_sandbox /usr/bin/env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | sort | tr '\n' ' ')
+  expected=$(for pair in "${probe_env[@]}"; do printf '%s\n' "${pair%%=*}"; done | sort | tr '\n' ' ')
   # /bin/sh may add PWD, SHLVL and _ on its own. (A function, because bash
   # 3.2 cannot parse a case statement inside a command substitution.)
   unexpected_names() {
@@ -627,33 +630,37 @@ if [ "$mode" = prove ]; then
     done
   }
   extra_names=$(unexpected_names)
-  if [ -z "$extra_names" ]; then record env ok 'only the listed variables reach the take'
-  else record env fail "unexpected variables reach the take:$extra_names"; fi
+  if [ -z "$extra_names" ]; then record env ok 'only the listed variables reach the probes'
+  else record env fail "unexpected variables reach the probes:$extra_names"; fi
 
   links=$(find "$project" -type l 2>/dev/null | sed "s|^$project/||" | tr '\n' ' ')
   if [ -z "$links" ]; then record links ok 'the studio holds no symlinks'
   else record links fail "symlinks in the studio: $links"; fi
 
   before=$(watched_files)
-  if [ -z "$before" ]; then record empty ok 'XDG dirs and the throwaway HOME start empty'
+  if [ -z "$before" ]; then record empty ok 'XDG dirs, HOME and probe login start empty'
   else record empty fail "not empty before the probes: $(printf '%s' "$before" | tr '\n' ' ')"; fi
 
   probe_rows=''
+  number=0
   for command in ${probes[@]+"${probes[@]}"}; do
-    output=$(in_sandbox probe_env "$command")
+    number=$((number + 1))
+    output=$(in_sandbox "$command")
     status=$?
     verdict=review
     if [ -n "$probe_expect" ]; then
-      if printf '%s' "$output" | grep -Eq -- "$probe_expect"; then verdict=ok; else verdict=fail; failed=1; fi
+      if printf '%s\n' "$output" | grep -Eq -- "$probe_expect"; then verdict=ok; else verdict=fail; fi
     fi
-    probe_rows="$probe_rows$command	$status	$verdict	$(printf '%s' "$output" | tr '\n\t' '  ' | cut -c1-400)
+    [ "$verdict" = ok ] || failed=1
+    # Both command and output can contain credentials. Report only the result.
+    probe_rows="$probe_rows$number	$status	$verdict
 "
   done
 
   # A probe that writes config (a product migrating a legacy file, say) is a
   # leak too. Names only: never print what was written.
   after=$(watched_files)
-  if [ "$after" = "$before" ]; then record writes ok 'the probes wrote nothing to the XDG dirs or HOME'
+  if [ "$after" = "$before" ]; then record writes ok 'the probes left the XDG dirs, HOME and login empty'
   else record writes fail "written during the probes (names only): $(printf '%s' "$after" | tr '\n' ' ')"; fi
 
   if [ "$json" -eq 1 ]; then
@@ -670,10 +677,9 @@ $results
 EOF
     printf '], "probes": ['
     sep=''
-    while IFS="	" read -r command status verdict output; do
-      [ -n "$command" ] || continue
-      printf '%s{"command": %s, "exit": %s, "status": %s, "output": %s}' "$sep" "$(json_str "$command")" \
-        "$status" "$(json_str "$verdict")" "$(json_str "$output")"
+    while IFS="	" read -r number status verdict; do
+      [ -n "$number" ] || continue
+      printf '%s{"number": %s, "exit": %s, "status": %s}' "$sep" "$number" "$status" "$(json_str "$verdict")"
       sep=', '
     done <<EOF
 $probe_rows
@@ -684,9 +690,11 @@ EOF
     printf '%s' "$results" | awk -F'\t' 'NF >= 2 { printf "%-4s %-7s %s\n", ($2 == "ok" ? "ok" : "FAIL"), $1, $3 }'
     printf '%s' "$probe_rows" | awk -F'\t' 'NF >= 3 {
       mark = ($3 == "ok") ? "ok" : (($3 == "fail") ? "FAIL" : "look")
-      printf "%-4s probe   %s (exit %s)\n        %s\n", mark, $1, $2, $4 }'
+      printf "%-4s probe   %s (exit %s)\n", mark, $1, $2 }'
     for note in "${notes[@]}"; do printf 'note: %s\n' "$note"; done
-    if [ "$failed" -eq 0 ]; then printf 'sandbox holds\n'; else printf 'sandbox leaks\n'; fi
+    if [ "$failed" -ne 0 ]; then printf 'proof incomplete or failed\n'
+    elif [ "$number" -eq 0 ]; then printf 'setup passed without product probes\n'
+    else printf 'setup and probes passed\n'; fi
   fi
   exit "$failed"
 fi

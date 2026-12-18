@@ -90,7 +90,10 @@ mk -f lavfi -i "color=c=black:s=1280x720:r=30:d=1.5" -f lavfi -i "testsrc2=s=128
 mk -f lavfi -i "testsrc2=s=1280x720:r=30:d=1" \
   -vf "tpad=stop_mode=clone:stop_duration=2,format=yuv420p,$tags" \
   -c:v libx264 -preset veryfast -crf 20 "$TMP/frozen.mp4"
-for clip in good untagged blackstart frozen; do
+mk -f lavfi -i "testsrc2=s=320x180:r=60:d=1" \
+  -vf "drawbox=c=black:t=fill:enable='eq(n,29)',format=yuv420p,$tags" \
+  -c:v libx264 -preset veryfast -crf 20 "$TMP/flash.mp4"
+for clip in good untagged blackstart frozen flash; do
   [ -s "$TMP/$clip.mp4" ] && ok || bad "synthesize $clip.mp4"
 done
 
@@ -108,6 +111,9 @@ expect "black first frame fails" 1 "$SH" "$V" "$TMP/blackstart.mp4"
 contains "first frame is the reason" 'FAIL first_frame'
 contains "black stretch is the other reason" 'FAIL black'
 expect "black start passes when allowed" 0 "$SH" "$V" --allow-black-start --max-black none "$TMP/blackstart.mp4"
+expect "one black frame at 60fps breaks a 10ms limit" 1 "$SH" "$V" --max-black 0.01 "$TMP/flash.mp4"
+contains "the black flash is named" 'FAIL black'
+expect "the same frame fits a 17ms limit without rounding" 0 "$SH" "$V" --max-black 0.017 "$TMP/flash.mp4"
 expect "wrong frame rate fails" 1 "$SH" "$V" --expect-fps 60 "$TMP/good.mp4"
 expect "wrong size fails" 1 "$SH" "$V" --expect-size 3840x2160 "$TMP/good.mp4"
 expect "duration out of tolerance fails" 1 "$SH" "$V" --expect-duration 4 "$TMP/good.mp4"
@@ -138,6 +144,7 @@ expect "bad time is a usage error" 2 "$SH" "$C" --at soon "$TMP/good.mp4" "$TMP/
 # Every fixture is fake: a stand-in product called acme, fixture HOMEs, and
 # stand-in agents. Nothing here reads a real HOME, login, or credential.
 A="$HERE/agent-take.sh"
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL OPENAI_API_KEY OPENAI_BASE_URL
 mkdir -p "$TMP/home" "$TMP/prod" "$TMP/skill/acme/docs" "$TMP/outside" "$TMP/login"
 printf 'not a real secret\n' >"$TMP/outside/gitconfig"
 printf -- '---\nname: acme\ndescription: Inspect the demo world with acme.\n---\nRun acme.\n' \
@@ -150,6 +157,15 @@ cat >"$TMP/prod/acme" <<'EOF'
 # config, migrates a legacy dotfile into XDG config the way some CLIs do, and
 # prints colored output.
 if [ "${ACME_DEMO:-}" = 1 ]; then echo "demo world: Example Studio"; exit 0; fi
+if [ "${1:-}" = check ]; then
+  login=${CLAUDE_CONFIG_DIR:-${CODEX_HOME:-}}
+  if [ -d "$login" ] && [ ! -e "$login/from-take" ] &&
+    [ -z "${ANTHROPIC_API_KEY+x}${ANTHROPIC_AUTH_TOKEN+x}${ANTHROPIC_BASE_URL+x}${OPENAI_API_KEY+x}${OPENAI_BASE_URL+x}${PASSTHROUGH+x}" ]; then
+    echo 'clean'
+  fi
+  echo 'probe-output-canary' >&2
+  exit 0
+fi
 if [ -f "$HOME/.acmerc" ]; then
   /bin/mkdir -p "$XDG_CONFIG_HOME/acme" && /bin/cp "$HOME/.acmerc" "$XDG_CONFIG_HOME/acme/config"
   echo "migrated legacy config"; exit 0
@@ -162,14 +178,21 @@ cat >"$TMP/agent" <<'EOF'
 [ -f .claude/settings.json ] && settings=yes || settings=no
 printf 'PATH=%s\nHOME=%s\nCONFIG=%s\nSETTINGS=%s\nARGS=%s\n' "$PATH" "$HOME" \
   "${CLAUDE_CONFIG_DIR:-}" "$settings" "$*" >"$AGENT_REPORT"
+[ "${ANTHROPIC_API_KEY:-}" = take-canary ] && echo 'take auth present' >>"$AGENT_REPORT"
+exit 0
+EOF
+cat >"$TMP/codex-check" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = sandbox ] && [ -d "$CODEX_HOME" ] && [ ! -e "$CODEX_HOME/from-take" ] &&
+  [ -z "${OPENAI_API_KEY+x}${OPENAI_BASE_URL+x}${PASSTHROUGH+x}${ACME_DEMO+x}" ]
 EOF
 cat >"$TMP/codex-no-sandbox" <<'EOF'
 #!/usr/bin/env bash
 # Stand-in Codex whose sandbox cannot start, as on a host without user namespaces.
-if [ "$1" = sandbox ]; then echo "bwrap: No permissions to create a new namespace" >&2; exit 1; fi
+if [ "$1" = sandbox ]; then echo "preflight-secret-canary" >&2; exit 1; fi
 echo started >"$AGENT_REPORT"
 EOF
-chmod +x "$TMP/prod/acme" "$TMP/agent" "$TMP/codex-no-sandbox"
+chmod +x "$TMP/prod/acme" "$TMP/agent" "$TMP/codex-no-sandbox" "$TMP/codex-check"
 take() {
   "$SH" "$A" --agent-bin "$TMP/agent" --agent-config "$TMP/login" --allow "$TMP/prod/acme" \
     --env ACME_DEMO=1 "$@"
@@ -193,9 +216,11 @@ contains "web tools are denied" '"deny": \["WebFetch", "WebSearch"\]'
 lacks "a parent variable does not" 'DEMO_REEL_CANARY_OUTER'
 lacks "never auto mode" 'permission-mode auto'
 lacks "never bypass" 'dangerously'
-ANTHROPIC_API_KEY=sk-selftest-secret expect "dry run JSON" 0 take --tool 'Bash(acme:*)' --dry-run --json
+ANTHROPIC_API_KEY=sk-selftest-secret ANTHROPIC_BASE_URL=endpoint-canary PASSTHROUGH=private-canary \
+  expect "dry run JSON" 0 take --pass PASSTHROUGH --tool 'Bash(acme:*)' --dry-run --json
 valid_json "dry run JSON parses"
 lacks "auth secrets are masked" 'sk-selftest-secret'
+lacks "provider URLs and pass-through values are masked" 'canary'
 expect "codex dry run" 0 take --agent codex --dry-run
 contains "codex read-only sandbox" 'read-only'
 contains "codex never asks" 'never'
@@ -204,11 +229,12 @@ contains "codex signs in from its own dir" "CODEX_HOME=$TMP/login"
 # A take with the stand-in agent: it must run through its interpreter with
 # none on PATH, see the throwaway HOME, and leave no studio behind.
 studio="$TMP/Example Studio"
-AGENT_REPORT="$TMP/agent-report.txt" expect "a script agent launches" 0 take --tool 'Bash(acme:*)' \
+AGENT_REPORT="$TMP/agent-report.txt" ANTHROPIC_API_KEY=take-canary expect "a script agent launches" 0 take --tool 'Bash(acme:*)' \
   --skill "$TMP/skill/acme" --dir "$studio" --pass AGENT_REPORT
 grep -q '^PATH=.*/bin$' "$TMP/agent-report.txt" 2>/dev/null && ok || bad "the agent saw only the sandbox PATH"
 grep -q '^HOME=.*studio-sandbox.*/home$' "$TMP/agent-report.txt" 2>/dev/null && ok || bad "the agent saw a throwaway HOME"
 grep -q "^CONFIG=$TMP/login$" "$TMP/agent-report.txt" 2>/dev/null && ok || bad "the agent saw its dedicated login dir"
+grep -q '^take auth present$' "$TMP/agent-report.txt" 2>/dev/null && ok || bad "the take retained its provider key"
 grep -q '^SETTINGS=yes$' "$TMP/agent-report.txt" 2>/dev/null && ok || bad "the studio holds .claude/settings.json"
 sandbox_dir=$(sed -n 's|^PATH=\(.*\)/bin$|\1|p' "$TMP/agent-report.txt")
 [ -n "$sandbox_dir" ] && [ ! -e "$sandbox_dir" ] && ok || bad "the sandbox is deleted on exit"
@@ -221,9 +247,29 @@ expect "the operator's HOME is refused as a login dir" 2 take_in_fakehome --tool
 expect "the operator's ~/.claude is refused as a login dir" 2 take_in_fakehome --tool 'Bash(acme:*)' \
   --agent-config "$TMP/fakehome/.claude" --dry-run
 
+touch "$TMP/login/from-take"
+printf '{}\n' >"$TMP/login/.claude.json"
+ANTHROPIC_API_KEY=key-canary ANTHROPIC_AUTH_TOKEN=token-canary ANTHROPIC_BASE_URL=endpoint-canary PASSTHROUGH=pass-canary \
+  expect "Claude probes have empty login and no credentials" 0 take --tool 'Bash(acme:*)' --pass PASSTHROUGH \
+  --prove --probe 'acme check command-canary' --probe-expect '^clean$'
+lacks "proof text omits sensitive command and output" 'canary'
+[ "$(cat "$TMP/login/.claude.json")" = '{}' ] && ok || bad "proof changed the take's trust settings"
+OPENAI_API_KEY=key-canary OPENAI_BASE_URL=endpoint-canary PASSTHROUGH=pass-canary \
+  expect "Codex preflight and probe keep credentials out" 0 take --agent codex --agent-bin "$TMP/codex-check" \
+  --pass PASSTHROUGH --prove --json --probe 'acme check command-canary' --probe-expect '^clean$'
+valid_json "redacted proof parses"
+lacks "proof JSON omits sensitive command and output" 'canary'
+expect "a probe without an expectation needs review" 1 take --tool 'Bash(acme:*)' \
+  --prove --json --probe 'acme check'
+contains "unasserted probes invalidate the proof" '"ok": false'
+contains "the unresolved probe is named" '"status": "review"'
+expect "a missing probe cannot satisfy an expectation" 2 take --tool 'Bash(acme:*)' --prove --probe-expect 'no config'
+expect "a probe cannot write to its scratch login" 1 take --tool 'Bash(acme:*)' \
+  --prove --probe 'echo marker > "$CLAUDE_CONFIG_DIR/saved"; echo clean' --probe-expect clean
+contains "an unexpected login write fails the proof" 'FAIL writes'
 expect "prove holds" 0 take --tool 'Bash(acme:*)' --skill "$TMP/skill/acme" --keep \
   --prove --probe acme --probe-expect 'no config'
-contains "the probe saw no config" 'no config'
+contains "the probe matched despite a nonzero CLI exit" 'ok   probe.*exit 3'
 contains "no symlinks in the studio" 'ok   links'
 kept=$(sed -n 's/^agent-take: kept studio \(.*\) and sandbox .*/\1/p' "$TMP/last.out")
 kept_sandbox=$(sed -n 's/^agent-take: kept studio .* and sandbox \(.*\)$/\1/p' "$TMP/last.out")
@@ -238,8 +284,10 @@ ln -s "$TMP/outside/gitconfig" "$TMP/skill/acme/.gitconfig"
 expect "a skill link leaving the skill is refused" 2 take --tool 'Bash(x)' --skill "$TMP/skill/acme" --dry-run
 rm -f "$TMP/skill/acme/.gitconfig"
 printf 'not a real secret\n' >"$TMP/home/.acmerc"
-expect "a probe that migrates config into XDG fails the proof" 1 env HOME="$TMP/home" "$SH" "$A" \
+expect "a proof refuses a real HOME" 2 env HOME="$TMP/home" "$SH" "$A" \
   --real-home --agent-bin "$TMP/agent" --allow "$TMP/prod/acme" --tool 'Bash(acme:*)' --prove --probe acme
+expect "a probe that migrates config into XDG fails the proof" 1 take --tool 'Bash(acme:*)' \
+  --prove --probe 'echo "not a real secret" > "$HOME/.acmerc"; acme' --probe-expect 'migrated legacy config'
 contains "the write is named" 'xdg/config/acme/config'
 lacks "the written contents are not printed" 'not a real secret'
 expect "the throwaway HOME hides the dotfile" 0 env HOME="$TMP/home" "$SH" "$A" \
@@ -249,6 +297,7 @@ rm -f "$TMP/home/.acmerc"
 expect "codex prove reports a sandbox that cannot start" 1 take --agent codex \
   --agent-bin "$TMP/codex-no-sandbox" --prove
 contains "the sandbox failure is named" 'FAIL codex'
+lacks "preflight diagnostics cannot expose credentials" 'preflight-secret-canary'
 AGENT_REPORT="$TMP/codex-report.txt" expect "codex take refuses to start without its sandbox" 3 \
   take --agent codex --agent-bin "$TMP/codex-no-sandbox" --pass AGENT_REPORT
 [ ! -e "$TMP/codex-report.txt" ] && ok || bad "codex did not start without a sandbox"

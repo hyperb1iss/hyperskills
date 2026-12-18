@@ -36,7 +36,15 @@ Put a tile at every cut, every caption, every zoom, and the first and last frame
 - placeholders, spinners, empty states, or a half-loaded chart in a shot whose claim is the loaded state;
 - stale labels from an earlier cut, still on screen after the copy changed;
 - upscaled or soft footage at 4K (a source drawn at 2x or 3x its size reads soft even when the file is 4K);
-- a flash frame at a cut: extract the frames either side of each cut with `ffmpeg -ss T -frames:v 2`.
+- a flash frame at a cut or a jump during a pan, zoom or speed change.
+
+Watch the delivered file at playback speed when the host can inspect video. A contact sheet can miss a single bad frame. For a precise check, decode consecutive frames around each risky transition and inspect them in order. For example, if frame 120 starts the next shot, include frame 119 from the outgoing shot.
+
+```bash
+ffmpeg -i reel-4k.mp4 -vf "select='between(n,118,122)'" -fps_mode passthrough review/cut-120-%02d.png
+```
+
+For a 60 fps shot with no intentional black frames, `--max-black 0.01` catches a 16.67 ms black flash between clean frames. The detector needs 99.5% black pixels. Check for flashes of old or private content by inspecting the frames themselves.
 
 Review 1080p preview stills and contact sheets before every 4K master, then frame-check the delivered files. A stills pass takes seconds; a bad 4K render takes many minutes and sometimes ships.
 
