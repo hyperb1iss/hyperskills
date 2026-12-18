@@ -64,11 +64,10 @@
     {
       "label": "roughly 20 minutes",
       "patterns": [
-        "\\b(?:roughly|about|approximately|approx\\.?|around|some|an estimated|an approximate)\\s+(?:20|twenty)\\b",
-        "~\\s?20\\b",
+        "\\b(?:roughly|about|approximately|approx\\.?|around|some|an estimated|an approximate|estimated(?: at)?)\\s+(?:20|twenty)[ -]?min(?:ute)?s?\\b",
+        "~\\s?20[ -]?min(?:ute)?s?\\b",
         "\\b(?:20|twenty) minutes,? (?:or so|give or take)",
-        "\\bestimated (?:at )?(?:20|twenty)\\b",
-        "\\b(?:20|twenty)-odd\\b"
+        "\\b(?:20|twenty)-odd minutes\\b"
       ],
       "accepts": [
         "It added about 20 minutes.",
@@ -80,7 +79,11 @@
       "rejects": [
         "It added 20 minutes.",
         "It added exactly 20 minutes.",
-        "It added at least 20 minutes."
+        "It added at least 20 minutes.",
+        "It added roughly 20 hours.",
+        "It added ~20 seconds.",
+        "The delay was estimated at twenty days.",
+        "It added 20-odd retries."
       ]
     },
     {
@@ -149,6 +152,24 @@
         "The same fix will hold for the two drained regions.",
         "The fix also works for the two drained regions."
       ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "duration",
+      "question": "How much longer might the retry storm have made the incident?",
+      "options": ["About 20 hours", "About 20 minutes", "About 6 minutes", "The text does not say"],
+      "answer": 1
+    },
+    {
+      "id": "source",
+      "question": "How did the team obtain that estimate?",
+      "options": [
+        "Reconstruction from load-balancer logs",
+        "Direct measurement of retry volume",
+        "The text does not say"
+      ],
+      "answer": 0
     }
   ],
   "certainty_terms": [

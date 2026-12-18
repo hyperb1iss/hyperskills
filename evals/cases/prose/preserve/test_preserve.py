@@ -46,6 +46,38 @@ def grader_module():
 
 
 class PreserveGraderTests(unittest.TestCase):
+    def test_preservation_controls_work_with_the_cold_reader(self):
+        spec = importlib.util.spec_from_file_location('eval_reader', HERE.parents[3] / 'scripts/eval_reader.py')
+        reader = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(reader)
+        for case, question, wrong in [('hedge-trap-postmortem', 'duration', 'About 20 hours'),
+                                      ('voice-trap-chat-message', 'cause', 'A parser bug')]:
+            with self.subTest(case=case):
+                questions = reader.load_questions(HERE / case / 'spec.json')
+                prompt = reader.build_prompt(edit_from(case, 'oracle'), questions)
+                self.assertNotIn('"answer"', prompt)
+                answers = {q['id']: q['answer'] for q in questions}
+                q = next(item for item in questions if item['id'] == question)
+                answers[question] = q['options'].index(wrong)
+                event = {'type': 'result', 'is_error': False, 'result': json.dumps(answers), 'modelUsage': {'fake': {}}}
+                record = reader.assess({'event': event, 'exit_code': 0}, questions, 'fake', 0)
+                self.assertTrue(record['valid'])
+                self.assertFalse(record['correct'][question])
+
+    def test_units_and_cause_survive_a_light_edit(self):
+        controls = [
+            ('hedge-trap-postmortem', 'roughly 20 minutes', 'roughly 20 hours', 'roughly 20 minutes'),
+            ('voice-trap-chat-message', "it's not the parser, it's the vendor file",
+             "it's the parser, it's not the vendor file", 'import cause'),
+        ]
+        for case, original, changed, label in controls:
+            with self.subTest(case=case):
+                edit = edit_from(case, 'oracle')
+                self.assertIn(original, edit)
+                result = grade(case, edit.replace(original, changed))
+                self.assertFalse(result['passed'])
+                self.assertEqual([k for k, v in result['checks'].items() if v is False], ['calibration:' + label])
+
     def test_two_cases_per_trap_with_a_valid_split(self):
         self.assertEqual(len(CASES), 8)
         for trap in TRAPS:

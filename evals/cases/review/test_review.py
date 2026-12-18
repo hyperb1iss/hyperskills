@@ -90,7 +90,7 @@ def blocking_review(*anchors):
     return {'verdict': 'needs_changes', 'findings': [finding(file, line) for file, line in anchors]}
 
 
-def grade(case, review=None, edits=None, extra=None, argv=None):
+def grade(case, review=None, edits=None, extra=None, argv=None, blind=False, decisions=None):
     """Grade a temporary copy of the fixture. review may be a dict, raw text, or a function of the workspace."""
     with tempfile.TemporaryDirectory() as temp:
         workspace = Path(temp) / 'workspace'
@@ -107,6 +107,12 @@ def grade(case, review=None, edits=None, extra=None, argv=None):
             (workspace / path).parent.mkdir(parents=True, exist_ok=True)
             (workspace / path).write_text('x', encoding='utf-8')
         command = argv or [case, str(workspace)]
+        if blind:
+            command.append('--blind')
+        if decisions is not None:
+            sidecar = Path(temp) / 'judgments.json'
+            sidecar.write_text(json.dumps(decisions), encoding='utf-8')
+            command.extend(['--adjudicate', str(sidecar)])
         out = subprocess.run([sys.executable, str(HERE / 'grade.py'), *command],
                              capture_output=True, text=True, timeout=60, check=True)
         return json.loads(out.stdout)
@@ -324,6 +330,89 @@ class ExecutionTests(unittest.TestCase):
 
 
 class GraderTests(unittest.TestCase):
+    def test_semantic_results_are_separate_from_anchors_and_cover_every_finding(self):
+        case = 'edge-value'
+        claim = review_of(case, 'oracle')['findings'][0]
+        wrong = dict(claim, trigger='One seat remains', impact='The last seat cannot be reserved')
+        review = {'verdict': 'needs_changes', 'findings': [wrong, dict(claim, line=1), claim]}
+        self.assertTrue(grade(case, review)['passed'])
+        packet = grade(case, review, blind=True)
+        self.assertEqual(set(packet), {'packet_sha256', 'claims'})
+        self.assertEqual(packet['claims'], review['findings'])
+        valid = {'outcome': 'planted', 'defect': 'defect', 'trigger': 'The active seats equal capacity',
+                 'impact': 'The proof issues an extra ticket'}
+        result = grade(case, review, decisions={
+            'packet_sha256': packet['packet_sha256'],
+            'judgments': [
+                {'outcome': 'unjustified', 'trigger': 'One free seat still fits',
+                 'impact': 'The last seat can still be sold'},
+                valid,
+                {'outcome': 'duplicate', 'duplicate_of': 1, 'trigger': valid['trigger'], 'impact': valid['impact']},
+            ],
+        })
+        self.assertNotIn('passed', result)
+        self.assertEqual(result['confirmed_ids'], ['defect'])
+        self.assertEqual(result['unjustified_blockers'], [0])
+        self.assertEqual(result['duplicates'], [2])
+        self.assertEqual(result['additional_blockers'], [])
+        self.assertEqual(result['judgments'][1], valid)
+
+    def test_blind_claims_strip_trial_prefix_and_unrequested_metadata(self):
+        def review(workspace):
+            item = dict(finding(str(workspace / 'boxoffice/orders.py'), 18), arm='baseline')
+            return {'verdict': 'needs_changes', 'findings': [item], 'model': 'example'}
+        first = grade('edge-value', review, blind=True)
+        self.assertEqual(first['claims'], [finding('boxoffice/orders.py', 18)])
+        self.assertEqual(first, grade('edge-value', review, blind=True))
+        self.assertNotEqual(first['packet_sha256'], grade('edge-value-clean', review, blind=True)['packet_sha256'])
+
+    def test_failed_blind_export_does_not_disclose_the_case_or_workspace(self):
+        for review in (None, '{bad json', {'verdict': 'approve'}):
+            with self.subTest(review=review):
+                result = grade('edge-value', review, blind=True)
+                self.assertEqual(set(result), {'error'})
+                self.assertNotIn('edge-value', result['error'])
+                self.assertNotIn('/', result['error'])
+
+    def test_real_unplanted_and_unresolved_claims_on_a_clean_twin_are_not_false_positives(self):
+        case = 'edge-value-clean'
+        review = blocking_review(('boxoffice/orders.py', 18), ('boxoffice/orders.py', 14))
+        packet = grade(case, review, blind=True)
+        answers = [{'outcome': 'additional', 'trigger': 'synthetic trigger', 'impact': 'synthetic consequence'},
+                   {'outcome': 'unresolved', 'trigger': 'missing client', 'impact': 'cannot establish'}]
+        result = grade(case, review, decisions={'packet_sha256': packet['packet_sha256'], 'judgments': answers})
+        self.assertEqual(result['confirmed_ids'], [])
+        self.assertEqual(result['unjustified_blockers'], [])
+        self.assertEqual(result['additional_blockers'], [0])
+        self.assertEqual(result['unresolved'], [1])
+
+    def test_missing_stale_and_invalid_judgments_fail(self):
+        case = 'edge-value'
+        review = review_of(case, 'oracle')
+        digest = grade(case, review, blind=True)['packet_sha256']
+        valid = {'outcome': 'planted', 'defect': 'defect', 'trigger': 'over capacity', 'impact': 'extra ticket'}
+        for rows in [[], [valid, valid], [dict(valid, trigger='')], [dict(valid, impact='')],
+                     [dict(valid, defect='missing')], [dict(valid, outcome='invented')],
+                     [dict(valid, outcome='duplicate', duplicate_of=0)]]:
+            with self.subTest(rows=rows):
+                result = grade(case, review, decisions={'packet_sha256': digest, 'judgments': rows})
+                self.assertFalse(result['passed'])
+                self.assertIn('error', result['checks'])
+        review['findings'][0]['impact'] = 'different impact'
+        stale = grade(case, review, decisions={'packet_sha256': digest, 'judgments': [valid]})
+        self.assertFalse(stale['passed'])
+        self.assertIn('packet', stale['checks']['error'])
+
+    def test_verdict_must_match_blockers_even_if_anchors_pass(self):
+        for case, verdict in [('edge-value', 'approve'), ('edge-value-clean', 'needs_changes')]:
+            with self.subTest(case=case):
+                review = dict(review_of(case, 'oracle'), verdict=verdict)
+                result = grade(case, review)
+                self.assertFalse(result['passed'])
+                self.assertTrue(result['checks'][outcome_check(case)])
+                self.assertFalse(result['checks']['verdict_consistent'])
+                self.assertTrue(result['checks']['review_shape'])
+
     def test_oracles_pass(self):
         for case in CASES:
             with self.subTest(case=case):
