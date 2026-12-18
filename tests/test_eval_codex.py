@@ -26,6 +26,7 @@ perms = config['permissions']['fixture']
 assert perms['filesystem'][':root'] == 'deny' and perms['filesystem'][':workspace_roots'] == 'read'
 assert not perms['network']['enabled']
 assert not config['agents']['enabled']
+assert config['features']['plugins'] is False
 entry = home / '.agents/skills/check/SKILL.md'
 prompt = sys.stdin.buffer.read().decode()
 assert prompt == (home.parent / 'effective-prompt.txt').read_bytes().decode()

@@ -41,6 +41,7 @@ exclude = ["*KEY*", "*TOKEN*"]
 [agents]
 enabled = false
 [features]
+plugins = false
 multi_agent_v2 = false
 apps = false
 '''

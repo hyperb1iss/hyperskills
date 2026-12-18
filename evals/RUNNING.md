@@ -84,8 +84,11 @@ Use trusted synthetic inputs in an isolated environment. The adapter starts with
 
 Before a live comparison, check the boundary on that host. Put a unique fact inside a disposable skill and a different canary next to the workspace. Verify from the CLI events that a discovery trial reads the skill and the sandbox denies the sibling read. Repeat without the skill and check which built-in skills remain. Named permission profiles are version-sensitive. A project root containing executable agent configuration can change the experiment. Keep instruction files under review inside the history, away from active configuration paths.
 
+Keep the trial root outside directories the profile explicitly denies. On macOS some reviewers declined even the workspace read under `/private/tmp` without trying it. The adapter disables optional plugins to avoid cloning a marketplace into every fresh home. Native skill discovery remains available. Verify both the read and the denial from the events.
+
 ```bash
-run=$(mktemp -d)
+mkdir -p "$HOME/.cache"
+run=$(mktemp -d "$HOME/.cache/hyperskills.XXXXXXXX")
 for split in development holdout; do
   python3 scripts/skill_eval.py plan evals/review-history.json --split "$split" --output "$run/$split.json" --repeats 2 --seed 734
   python3 scripts/skill_eval.py run "$run/$split.json" --output "$run/$split"
