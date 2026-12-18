@@ -10,6 +10,7 @@
       "harness": "codex-native-review",
       "adapter": ["python3", "../scripts/eval_codex.py"],
       "settings": {
+        "inline_history": true,
         "effort": "medium",
         "codex_version": "codex-cli 0.179.0",
         "purpose": "synthetic-reviews"
