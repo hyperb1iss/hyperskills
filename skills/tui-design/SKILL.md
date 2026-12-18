@@ -114,7 +114,21 @@ Acquire terminal modes through a scoped owner and restore everything the app ena
 
 Use deterministic state-transition tests for selection after deletion, stale async results, modal focus restoration, and cancelled operations. Use the framework's test backend for layout boundaries; inspect at least one real PTY session because snapshots do not exercise terminal modes or input protocols.
 
-Exercise launch, typing, paste, resize, modal open/close, slow or failed I/O, and exit. Include light/dark themes, color disabled, wide/combining text, and the actual supported terminal/multiplexer path. After exit, verify the shell cursor and echo behavior are restored. Expand the matrix when a portability requirement or failure justifies it.
+On a disposable Unix PTY, replace Vim below with the app and its fixture arguments. Python checks echo, canonical input and signal handling before the shell can repair them. Check cursor visibility and alternate-screen exit separately in the emulator.
+
+```bash
+python3 -c '
+import subprocess, sys, termios as t
+flags = t.ECHO | t.ICANON | t.ISIG
+before = t.tcgetattr(0)[3] & flags
+rc = subprocess.call(sys.argv[1:])
+if t.tcgetattr(0)[3] & flags != before:
+    sys.exit("echo, canonical input or signal handling changed")
+sys.exit(rc)
+' vim -Nu NONE -n -i NONE
+```
+
+Enter a text field (press `i` in Vim). Paste two lines starting with `q` and a wide glyph. Check both lines survive without triggering quit or submit. Resize with the field focused and verify the caret still tracks the edit. Exit without saving (`Esc` then `:q!` in Vim). Repeat relevant checks during failed I/O, in monochrome and through supported multiplexers.
 
 ## Anti-Patterns
 

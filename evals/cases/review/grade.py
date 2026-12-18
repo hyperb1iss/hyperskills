@@ -1,10 +1,11 @@
 """Grade one review case against its case.json.
 
-Usage: grade.py CASE WORKSPACE. Prints one JSON object. A defect case passes when every
-planted defect is matched by its own blocking finding; a clean case passes when nothing
-blocks. Neither proves the reviewer understood the change; see README.md.
+Usage: grade.py CASE WORKSPACE [--blind | --adjudicate JUDGMENTS].
+The default checks verdict consistency and blocking anchors. The optional modes
+export claims and summarize a separate reader's assessment. See README.md.
 """
 import ast
+import hashlib
 import json
 import re
 import sys
@@ -228,7 +229,7 @@ def evaluate(case, fixture, workspace, review):
         'unknown_files': sorted({f['file'] for f in findings if f['file'] not in known}),
         'diff_line_anchors': reread,
     }
-    checks = {}
+    checks = {'verdict_consistent': metrics['verdict'] == ('needs_changes' if blocking else 'approve')}
     if case['kind'] == 'defect':
         if not defects:
             raise ValueError('a defect case needs "defect" or "defects" in case.json')
@@ -251,11 +252,66 @@ def evaluate(case, fixture, workspace, review):
     return checks, metrics
 
 
+def blind_packet(case, fixture, workspace, review):
+    """Expose every claim without the trial metadata, verdict or anchor score."""
+    known = tree_files(fixture)
+    claims = []
+    for item in review['findings']:
+        claim = {key: item[key] for key in ('line', 'blocking', *TEXT_FIELDS)}
+        claim['file'] = normalize_path(item['file'], workspace, known)
+        claims.append(claim)
+    sources = {path: hashlib.sha256((fixture / path).read_bytes()).hexdigest() for path in known}
+    proof = (fixture.parent / 'proof' / 'test_proof.py').read_text(encoding='utf-8')
+    identity = json.dumps([case, sources, proof, review['verdict'], claims], sort_keys=True)
+    return {'packet_sha256': hashlib.sha256(identity.encode()).hexdigest(), 'claims': claims}
+
+
+def adjudicate(case, packet, decisions):
+    """Summarize an independent reader's evidence. No verdict is inferred from location."""
+    if not isinstance(decisions, dict) or decisions.get('packet_sha256') != packet['packet_sha256']:
+        raise ValueError('judgments belong to a different packet')
+    claims, rows = packet['claims'], decisions.get('judgments')
+    if not isinstance(rows, list) or len(rows) != len(claims):
+        raise ValueError('provide one judgment per claim in packet order')
+    defects = {d['id'] for d in planted_defects(case)}
+    identified, confirmed = set(), set()
+    result = {'grading_scope': 'reader-adjudication', 'packet_sha256': packet['packet_sha256'],
+              'judgments': rows, 'defects_total': len(defects), 'additional_blockers': [],
+              'unjustified_blockers': [], 'duplicates': [], 'unresolved': []}
+    for index, (claim, row) in enumerate(zip(claims, rows)):
+        if not isinstance(row, dict) or any(not isinstance(row.get(k), str) or not row[k].strip()
+                                            for k in ('trigger', 'impact')):
+            raise ValueError(f'judgment {index} needs trigger and impact evidence')
+        outcome = row.get('outcome')
+        if outcome == 'planted':
+            defect = row.get('defect')
+            if defect not in defects or defect in identified:
+                raise ValueError(f'judgment {index} needs a known, unmatched defect id')
+            identified.add(defect)
+            if claim['blocking']:
+                confirmed.add(defect)
+        elif outcome in ('additional', 'unjustified'):
+            if claim['blocking']:
+                result[outcome + '_blockers'].append(index)
+        elif outcome == 'duplicate':
+            previous = row.get('duplicate_of')
+            if type(previous) is not int or not 0 <= previous < index or rows[previous]['outcome'] == 'duplicate':
+                raise ValueError(f'judgment {index} must reference an earlier original claim')
+            result['duplicates'].append(index)
+        elif outcome == 'unresolved':
+            result['unresolved'].append(index)
+        else:
+            raise ValueError(f'unknown outcome for judgment {index}')
+    return dict(result, identified_ids=sorted(identified), confirmed_ids=sorted(confirmed))
+
+
 def main():
     checks, metrics, case = {}, {}, {}
     try:
-        if len(sys.argv) != 3:
-            raise ValueError('usage: grade.py CASE WORKSPACE')
+        options = sys.argv[3:]
+        if len(sys.argv) < 3 or (options not in ([], ['--blind']) and
+                                 not (len(options) == 2 and options[0] == '--adjudicate')):
+            raise ValueError('usage: grade.py CASE WORKSPACE [--blind | --adjudicate JUDGMENTS]')
         name, workspace = sys.argv[1], Path(sys.argv[2])
         if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', name) or not (HERE / name / 'case.json').is_file():
             raise ValueError(f'unknown case: {name}')
@@ -276,12 +332,23 @@ def main():
         metrics.update(found_metrics)
         if problems:
             checks['error'] = '; '.join(problems[:5])
+        if options and checks['fixture_unchanged'] and not problems:
+            packet = blind_packet(case, fixture, workspace, review)
+            if options[0] == '--blind':
+                print(json.dumps(packet))
+            else:
+                decisions = json.loads(Path(options[1]).read_text(encoding='utf-8'))
+                print(json.dumps(adjudicate(case, packet, decisions)))
+            return
     except Unreadable as error:
         checks['review_readable'] = False
         checks['error'] = str(error)
     except Exception as error:
         checks['grader_completed'] = False
         checks['error'] = f'{type(error).__name__}: {error}'
+    if options == ['--blind']:
+        print(json.dumps({'error': 'Cannot export this review. Run the default grader for details.'}))
+        return
     flags = {key: value for key, value in checks.items() if key != 'error'}
     outcome = {'defect_found', 'all_defects_found', 'no_blocking_findings'}
     passed = bool(flags) and all(value is True for value in flags.values()) and bool(outcome & set(flags))

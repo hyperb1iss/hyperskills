@@ -53,6 +53,8 @@ def suite(path):
     data = read(path)
     if data.get('version') != 1 or not isinstance(data.get('name'), str):
         raise ValueError('suite needs version 1 and name')
+    if not isinstance(data.get('independent_tasks', True), bool):
+        raise ValueError('independent_tasks must be a boolean')
     base = path.parent
     root = (base / data['skills_root']).resolve()
     if not root.is_dir():
@@ -301,13 +303,13 @@ def run(path, output):
             break
 
 
-def summary_rows(groups):
+def summary_rows(groups, independent_tasks=True):
     rows = []
     for (config, arm, family), tasks in sorted(groups.items()):
         deltas = {task: statistics.mean(values) for task, values in tasks.items()}
         values = list(deltas.values())
         interval = None
-        if len(values) > 1:
+        if independent_tasks and len(values) > 1:
             rng = random.Random(0)
             samples = sorted(statistics.mean(rng.choices(values, k=len(values))) for _ in range(2000))
             interval = [samples[49], samples[1949]]
@@ -361,7 +363,8 @@ def report(path):
                               'adapter_elapsed_seconds': sum(r.get('adapter', {}).get('elapsed_seconds', 0) for r in rows),
                               'metadata': metadata(rows)})
     return {'resources': resources, 'task_families': families, 'completed': len(results), 'planned': len(frozen['trials']),
-            'missing_cost_records': sum(x['cost_usd'] is None for x in results.values()), 'comparisons': summary_rows(groups), 'excluded_pairs': excluded,
+            'missing_cost_records': sum(x['cost_usd'] is None for x in results.values()),
+            'comparisons': summary_rows(groups, frozen['suite'].get('independent_tasks', True)), 'excluded_pairs': excluded,
             'configurations': [{'id': c['id'], 'harness': c['harness'], 'evidence_class': c.get('settings', {}).get('purpose', 'unclassified')} for c in frozen['suite']['configurations']],
             'scope': 'Deterministic checks only; pending human review is not a final quality verdict.',
             'interpretation': 'Descriptive family-level estimates, not proof of efficacy or equivalence. Infrastructure-invalid attempts are excluded and counted. Missing metadata is unknown, not a pinned model claim.'}
@@ -399,7 +402,8 @@ def compare(incumbent, candidate):
             invalid += 1
             continue
         groups.setdefault((config, arm, families[task]), {}).setdefault(task, []).append(int(new[key]['passed']) - int(old[key]['passed']))
-    return {'direction': 'candidate minus incumbent', 'comparisons': summary_rows(groups), 'invalid_pairs': invalid,
+    return {'direction': 'candidate minus incumbent', 'invalid_pairs': invalid,
+            'comparisons': summary_rows(groups, left['suite'].get('independent_tasks', True)),
             'missing_pairs': len(left['trials']) - len(old.keys() & new.keys()), 'unknown_metadata_configurations': unknown,
             'scope': 'Deterministic family-level exploratory results; not efficacy evidence when metadata is unknown or adapters are synthetic.',
             'incumbent_resources': report(incumbent)['resources'], 'candidate_resources': report(candidate)['resources']}

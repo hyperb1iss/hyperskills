@@ -60,6 +60,17 @@ hyperskills/
 │   │   │   ├── stated/ (2 files)
 │   │   │   └── worker.py
 │   │   ├── grade.py
+│   │   ├── history/
+│   │   │   ├── README.md
+│   │   │   ├── checkout/ (1 file)
+│   │   │   ├── counter/ (1 file)
+│   │   │   ├── delivery/ (1 file)
+│   │   │   ├── grade.py
+│   │   │   ├── prompt.md
+│   │   │   ├── quota/ (1 file)
+│   │   │   ├── statement/ (1 file)
+│   │   │   ├── terminal/ (1 file)
+│   │   │   └── usage/ (1 file)
 │   │   ├── oracle_adapter.py
 │   │   ├── prose/
 │   │   │   ├── preserve/ (43 files)
@@ -155,12 +166,14 @@ hyperskills/
 │   │   │   └── replay-work-item-mirror.md
 │   │   ├── suite.json
 │   │   └── test_replay.py
+│   ├── review-history.json
 │   ├── review-sonnet.json
 │   ├── screen-fable.json
 │   └── screen-sonnet.json
 ├── release.json
 ├── scripts/
 │   ├── eval_claude.py
+│   ├── eval_codex.py
 │   ├── eval_container.py
 │   ├── eval_reader.py
 │   ├── eval_subtract.py
@@ -177,8 +190,10 @@ hyperskills/
 │   │       └── evidence.md
 │   ├── codex-imagegen/
 │   │   ├── SKILL.md
-│   │   └── references/
-│   │       └── evidence.md
+│   │   ├── references/
+│   │   │   └── evidence.md
+│   │   └── scripts/
+│   │       └── check_image.py
 │   ├── cross-model-review/
 │   │   ├── SKILL.md
 │   │   ├── references/
@@ -231,13 +246,17 @@ hyperskills/
 │   │       └── slopscan.pl
 │   ├── dream/
 │   │   ├── SKILL.md
-│   │   └── references/
-│   │       ├── conversation-formats.md
-│   │       └── extraction-guide.md
+│   │   ├── references/
+│   │   │   ├── conversation-formats.md
+│   │   │   └── extraction-guide.md
+│   │   └── scripts/
+│   │       └── project_rollout.py
 │   ├── git/
 │   │   ├── SKILL.md
-│   │   └── references/
-│   │       └── evidence.md
+│   │   ├── references/
+│   │   │   └── evidence.md
+│   │   └── scripts/
+│   │       └── check_stack.py
 │   ├── hyper-pr-review/
 │   │   ├── SKILL.md
 │   │   └── references/
@@ -277,16 +296,21 @@ hyperskills/
 │           ├── evidence.md
 │           └── visual-catalog.md
 └── tests/
+    ├── test_dream_project.py
     ├── test_eval_clarification.py
     ├── test_eval_claude.py
+    ├── test_eval_codex.py
     ├── test_eval_container.py
     ├── test_eval_interaction.py
     ├── test_eval_reader.py
     ├── test_eval_subtract.py
     ├── test_eval_trace.py
+    ├── test_imagegen_check.py
     ├── test_open_release_pr.py
     ├── test_release.py
+    ├── test_review_histories.py
     ├── test_skill_eval.py
+    ├── test_stack_target.py
     ├── test_sync_metadata.py
     └── test_validate_skills.py
 ```

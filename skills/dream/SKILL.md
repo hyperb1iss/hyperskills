@@ -32,7 +32,7 @@ sibyl context "dream report and uncaptured lessons for this project" --intent re
 
 Inspect the returned report when its coverage is needed. Track source session IDs and processed positions, not only a wall-clock date. An ongoing session can append useful material after a previous dream; a fork or compaction can repeat older material under new records.
 
-Discover files with metadata first. Use `references/conversation-formats.md` for current layout examples and schema-aware extraction. Honor configured data roots and retain an explicit list of covered sources. Read visible messages and relevant tool results in targeted segments; a file search locates candidates but does not establish their role or meaning.
+Discover files by metadata. Use [conversation formats](references/conversation-formats.md) for source selection and [the Codex projection](scripts/project_rollout.py) for visible text in one selected working directory. Keep the source list and inspect relevant tool results separately. Advance a checkpoint only through material actually reviewed and reconciled.
 
 For parallel mining, give each worker a bounded source set, project scope, output schema, and read-only extraction role. Merge candidates centrally before writing to avoid competing duplicates. Use `orchestrate` when the requested work warrants that coordination.
 

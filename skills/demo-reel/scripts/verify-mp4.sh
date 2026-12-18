@@ -201,10 +201,9 @@ rate_decimal() {
 fps=$(rate_decimal "$r_rate")
 avg_fps=$(rate_decimal "$avg_rate")
 
-# Detector pass: black and frozen intervals in one decode. A frame counts as
-# black only when 99.5% of its pixels are; dark title cards stay legal.
+# Keep single-frame black flashes for the caller's duration check.
 detect=$(ffmpeg -nostdin -hide_banner -v info -i "$file" -an \
-  -vf "blackdetect=d=0.05:pic_th=0.995:pix_th=0.10,freezedetect=n=-60dB:d=0.5" \
+  -vf "blackdetect=d=0:pic_th=0.995:pix_th=0.10,freezedetect=n=-60dB:d=0.5" \
   -f null - 2>&1)
 if [ $? -ne 0 ]; then
   bail 4 decode "ffmpeg could not decode $file"
@@ -282,7 +281,7 @@ if [ -n "$expect_audio" ]; then
   record audio "$ok" "$expect_audio" "$have_audio${acodec:+ ($acodec)}"
 fi
 if [ "$max_black" != none ]; then
-  longest=$(printf '%s\n' "$black_list" | awk 'NF == 3 && $3 > m { m = $3 } END { printf "%.3f", m + 0 }')
+  longest=$(printf '%s\n' "$black_list" | awk 'NF == 3 && $3 > m { m = $3 } END { print m ? m : 0 }')
   ok=$(awk -v l="$longest" -v m="$max_black" 'BEGIN { print (l < m) ? 1 : 0 }')
   record black "$ok" "no black stretch of ${max_black}s or more" "longest ${longest}s"
 fi

@@ -39,9 +39,20 @@ When a parent PR squash-merges, its commits vanish from main's ancestry. A plain
 | Parent PR squash-merged                    | `git rebase --onto <new-base> <old-base-sha>`: only your own commits replay                                            |
 | Replay keeps conflicting / branch polluted | Rebuild as main + delta: one `git diff --binary` patch from the backup, applied onto fresh main; prove with range-diff |
 | Pushing fixes to an old branch             | Verify PR open-state first. A squash-merged PR's branch is dead                                                        |
-| Stacked chain                              | `gh stack sync` rebases layers onto what GitHub merged; land via `gh stack merge <top PR> --yes`, not `gh pr merge`    |
+| Stacked chain                              | Use `gh stack sync` to rebase layers onto what GitHub merged. Verify the merge target below before landing.            |
 
-`gh stack merge` reads a bare number as a stack number before a PR number, a stack number merges the whole stack, and `--yes` asks nothing. Before landing, read what will merge: `gh api repos/{owner}/{repo}/pulls/<top PR> --jq .stack` gives the stack's number and the PR's position, and `gh api repos/{owner}/{repo}/stacks/<stack number> --jq '[.pull_requests[].number]'` lists its PRs from the bottom. Merge only when every PR up to the top one is in the set that was approved.
+### Landing a GitHub stack
+
+Use the **stack number**. The CLI resolves a number as a stack first, so passing PR 42 can merge all of stack 42 even when the PR belongs to stack 7. Find the intended stack with `gh api 'repos/{owner}/{repo}/pulls/<top-PR>' --jq .stack`.
+
+In the target repository, run the read-only [stack check](scripts/check_stack.py) with Python 3 and authenticated `gh`. Supply the unmerged PR numbers and full head SHAs from the approval record, bottom first. Copying fresh heads into the inputs would defeat the check.
+
+| Approved scope             | Check immediately before merging                          | On success                                                                                                                                |
+| -------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Whole stack                | `python3 <skill>/scripts/check_stack.py STACK PR@SHA ...` | Use `gh stack merge STACK --yes` with the checked stack number.                                                                           |
+| Through an intermediate PR | Add `--prefix` to the check.                              | In an interactive terminal, run `gh stack merge STACK` and select the last approved PR. Verify the displayed selection before confirming. |
+
+For a prefix, ensure the picker is available **before** running the command. Redirected output or `--yes` can merge the whole stack without a prompt. If there is no picker, leave the prefix unmerged. Reconcile any failed check or changed selection first. The check compares order and heads at read time. The CLI has no head lease, so rely on server-side enforcement when a concurrent push must invalidate approval.
 
 ## Pre-Surgery Ref Reality
 
@@ -117,24 +128,26 @@ A passing check that disagrees with an observed failure is itself a finding. Dia
 
 ```bash
 backup=backup/pre-rebase-$(date +%Y%m%d-%H%M%S)
-git branch "$backup" && old_base=$(git merge-base HEAD origin/main)   # persist both to a scratch file
-git rebase origin/main
-git range-diff "$old_base".."$backup" origin/main..HEAD   # explicit ranges: the three-dot shorthand can include main's new commits
+git branch "$backup" &&
+  new_base=$(git rev-parse --verify 'origin/main^{commit}') &&
+  old_base=$(git merge-base "$backup" "$new_base") &&
+  git rebase "$new_base" &&
+  git range-diff "$old_base".."$backup" "$new_base"..HEAD
 ```
 
-**Clean ≠ correct.** Zero conflicts prove nothing about semantics. After any rewrite, run the semantic drift audit: full gates on the rebased SHA, range-diff read as a bug detector (it catches resolutions rolling back newer main), symbol greps across HEAD vs `origin/main` vs the backup ref, syntax checks on every resolved file. Files new on your branch merge "cleanly" while still importing what upstream deleted. Typecheck catches it, the merge doesn't.
+After a rewrite, inspect the range-diff for resolutions that rolled back upstream changes. Compare affected symbols across the rebased head, the captured new base and the backup. Run the project checks on the rebased SHA. A new file can merge cleanly while importing a symbol upstream deleted.
 
 ## Proofs
 
 Match the proof to the claim:
 
-| Claim to prove                              | Proof                                                                                                 |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Replay preserved per-commit intent          | `git range-diff <old-base>..<old-tip> <new-base>..<new-tip>` (explicit ranges)                        |
-| Squash/reshuffle left the tree identical    | `git rev-parse HEAD^{tree}` equality vs the backup ref (sharper than range-diff for N→1 squashes)     |
-| Cherry-pick / second PR carries same change | `git patch-id --stable` on both                                                                       |
-| Nothing stranded before deletion            | Ancestry checks plus tree/patch comparison for squash merges; inspect dirty worktrees before deletion |
-| Merge captured everything                   | Content-parity diff after the merge event                                                             |
+| Claim to prove                              | Proof                                                                                                                                         |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Replay preserved per-commit intent          | `git range-diff <old-base>..<old-tip> <new-base>..<new-tip>` (explicit ranges)                                                                |
+| Squash/reshuffle left the tree identical    | `git rev-parse HEAD^{tree}` equality vs the backup ref (sharper than range-diff for N→1 squashes)                                             |
+| Cherry-pick / second PR carries same change | Find candidates with `git patch-id --stable`, then compare the full patches and test behavior. The ID ignores whitespace even inside strings. |
+| Nothing stranded before deletion            | Ancestry checks plus tree/patch comparison for squash merges; inspect dirty worktrees before deletion                                         |
+| Merge captured everything                   | Content-parity diff after the merge event                                                                                                     |
 
 ## History Serves Its Readers
 
@@ -170,7 +183,7 @@ Hooks are receipts, not friction. Wait them out and cite their output. A new hoo
 
 ## Non-Interactive Surgery
 
-Agent hosts have no tty:
+When running without a terminal, account for commands that open an editor.
 
 - `GIT_SEQUENCE_EDITOR=true GIT_EDITOR=true` pre-armors rebases; a stuck editor gets its pid killed, never the rebase
 - No parallel git commands during surgery: `index.lock` collisions are self-inflicted
@@ -199,11 +212,11 @@ Agent hosts have no tty:
 | Running recovery commands by habit                    | Inspect `status`, `log`, and `reflog` first                                                                                             |
 | Staging unrelated work                                | Stage owned paths or hunks, inspect the complete index, then commit without path arguments; coordinate if someone else owns staged work |
 | `git checkout <commit> -- <paths>` then committing    | It **stages silently**; check `git diff --cached --name-only` before each commit or it swallows unintended files                        |
-| Assuming a rebase kept your commits                   | Prove it: explicit-range `range-diff`, tree-hash, or patch-id per the proofs table                                                      |
+| Assuming a rebase kept your commits                   | Inspect the explicit-range `range-diff` and verify the resulting content per the proofs table                                           |
 
 ## Sources and Applicability
 
-Reviewed 2026-09-04 and 2026-10-27; sources and their limits are in `references/evidence.md`.
+Reviewed through 2026-12-18. Sources and their limits are in `references/evidence.md`.
 
 ## What This Skill is NOT
 

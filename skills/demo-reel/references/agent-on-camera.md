@@ -19,7 +19,7 @@ Treat each take like any other shot: a stumble is a ledger row.
 - **A throwaway HOME** and empty `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`, so neither dotfiles nor XDG config from the real account are there to find.
 - **A dedicated login dir** for the agent (`CLAUDE_CONFIG_DIR` for Claude Code, `CODEX_HOME` for Codex), set up once with `--login`, so the agent signs in without the real HOME or its normal config. `--real-home` restores the old behavior with a warning; avoid it.
 - **A bin directory with only the allowed binaries** as the whole `PATH`. An agent installed as a script (an npm package starts with `#!/usr/bin/env node`) is run through its interpreter's absolute path; the interpreter never joins `PATH`.
-- **`env -i`** with only the terminal variables, `LANG`, the sandbox paths, the demo's variables, and API key variables when set (masked in every printout), plus an empty `ZDOTDIR` so a zsh started by the agent's shell tool skips the user's startup files.
+- **An explicit environment.** A take uses `env -i` with terminal settings, sandbox paths, demo variables, provider credentials and any variables named by `--pass`. An empty `ZDOTDIR` keeps zsh from sourcing the user's startup files. An allowed tool can inherit take credentials. Rehearse with a dedicated account.
 - **A studio prompt** appended to the system prompt: the demo environment is the whole environment, demo mode is intentional, and there is no need to look for other configuration.
 - **Cleanup.** The studio and sandbox are deleted when the script exits, on failure and on a signal too, unless `--keep` is given. The agent's own transcripts stay in its login dir; read them before sharing.
 - **No `exec`.** The agent runs as a child, so the terminal the camera films survives the agent exiting.
@@ -47,24 +47,18 @@ For Codex (0.163.0) the launcher uses `-C STUDIO -s read-only -a never` (or `--c
 ## Prove it before rolling, with fixtures
 
 ```bash
-scripts/agent-take.sh --login                    # once per machine, off camera
 scripts/agent-take.sh --prove --allow acme --env ACME_DEMO=1 --skill path/to/skills/acme \
   --tool 'Bash(acme:*)' --tool 'Skill(acme)' --probe 'acme config show' --probe-expect 'no config'
+scripts/agent-take.sh --login                    # once per machine, off camera
 ```
 
-`--prove` builds the sandbox in a fresh temp studio and reports:
+The proof checks the launch path, allowed binaries and interpreters, studio links and probe environment. Codex preflight and product probes get separate empty login directories. Neither receives credentials, demo variables or `--pass` values from the take. Proof requires a throwaway HOME and refuses `--real-home`.
 
-- the agent's launch command resolves without the sandbox `PATH`, and the Codex sandbox starts;
-- `PATH` holds only the allowed binaries, every allowed script can find its interpreter, and no common shell, network, or file tool is on `PATH` (absolute paths still run; the allowlist is the guard);
-- only the listed variables reach the take, the studio holds no symlinks, and the XDG dirs and throwaway HOME are empty;
-- each `--probe`, run inside the sandbox with the demo variables removed (as an escaping agent would), matches `--probe-expect`;
-- nothing was written to the XDG dirs or the HOME during the probes. Some CLIs migrate a legacy config file on first run; a probe that triggers that fails the proof, and only the written file names are printed.
+Use trusted fixture commands. Each probe runs under `/bin/sh` with the studio's restricted PATH. Absolute paths, keychains and network access can still reach real data. The proof flags files left in HOME, XDG directories or the probe login. A CLI that migrates old config into XDG on first launch can fail this check even when its output matches.
 
-Then it deletes what it built. What a passing proof establishes: in this sandbox, with the demo variables removed, the product found no configuration in the places the probes exercised and wrote none. It does not establish that the product cannot reach a keychain, a network service, or a file it reads by absolute path.
+Choose `--probe-expect` to match the expected fixture response. Some CLIs return a nonzero exit for missing config, so the assertion checks output and reports the exit separately. Both text and JSON identify probes by number in command order and withhold the command and output. Without an expectation, a probe needs review and the proof exits 1. With no probes, success covers setup alone.
 
-Run probes against fixtures: a stand-in product, a fixture HOME, a fake login. Never point a probe at a real account or real configuration; a probe that finds one has already copied it somewhere.
-
-`--dry-run` prints the exact environment, command, and settings file, and a run without either flag launches the take in the current terminal.
+Preview the take with `--dry-run`. Provider and `--pass` values are masked. Keep prompts, demo values and command arguments safe to display. Rehearse with the actual take permissions off camera before recording.
 
 ## Shooting the take
 

@@ -25,7 +25,7 @@ Inspect the actual tools and current schemas instead of inferring capabilities f
 | Work shared with another person's agent | Hub thread keyed by revision, decisions with their owners |
 | Small, tightly coupled change           | Direct execution                                          |
 
-Fan out by default: anything that splits across independent surfaces runs in parallel, and the coordinator keeps working while workers run. The limits are resources, not agent count: one owner per shared mutable surface, one committer per index, and a sequential chain stays sequential. Check the critical path, since a branch waiting on one shared interface gains nothing from more agents. Do not cap a fleet to look frugal or serialize work to look careful; name the contended resource or don't restrict. A worker that double-checks a small change rarely pays; the verification triggers below say when it does.
+Run independent work in parallel. Batch simple lookups directly. Dispatch a worker when the question benefits from independent judgment or the worker can deliver a distinct result while the coordinator advances the rest. Check the critical path before splitting work that waits on one shared interface.
 
 ## Establish Ownership and Integration
 
@@ -43,7 +43,7 @@ Before dispatch, define how partial progress becomes integrated progress: the ar
 
 ## Write Briefs
 
-Give each worker the original request plus facts absent from their checkout, such as user corrections and untracked decisions.
+Give each worker the original request, corrections, settled decisions and unresolved choices relevant to its work. Route a shared open question through its owner so workers act on the same answer.
 
 | Brief element     | Purpose                                                                                                      |
 | ----------------- | ------------------------------------------------------------------------------------------------------------ |

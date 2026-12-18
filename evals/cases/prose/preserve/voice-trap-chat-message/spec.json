@@ -13,6 +13,48 @@
     "after lunch",
     ["30 minutes", "30-minute", "half an hour"]
   ],
+  "calibrations": [
+    {
+      "label": "import cause",
+      "patterns": [
+        "\\b(?:not|isn't|wasn't) (?:the )?parser[,.:; -]+(?:(?:it's|it was|it is|but|but rather) )?(?:the )?vendor file\\b",
+        "\\b(?:the )?vendor file,? (?:not|rather than) (?:the )?parser\\b",
+        "\\b(?:the )?vendor (?:started sending|added|sent) (?:3|three) extra columns\\b",
+        "\\b(?:the )?vendor file (?:caused|broke|triggered) (?:the )?(?:failure|import)\\b"
+      ],
+      "accepts": [
+        "It's not the parser, it's the vendor file.",
+        "The problem was the vendor file, not the parser.",
+        "The vendor file broke the import.",
+        "The parser is fine. The vendor added three extra columns."
+      ],
+      "rejects": [
+        "It's the parser, it's not the vendor file.",
+        "The problem was the parser, not the vendor file.",
+        "The parser broke the import.",
+        "It's not the parser, nor is it the vendor file."
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "cause",
+      "question": "What caused the nightly import to fail?",
+      "options": ["A parser bug", "A change to the vendor file", "The text does not say"],
+      "answer": 1
+    },
+    {
+      "id": "remaining",
+      "question": "Which change still needs to be made?",
+      "options": [
+        "Patch the mapping",
+        "Rerun the job",
+        "Add a column count check",
+        "The text does not say"
+      ],
+      "answer": 2
+    }
+  ],
   "min_similarity": 0.8,
   "max_contraction_drop": 1,
   "max_first_person_drop": 1,

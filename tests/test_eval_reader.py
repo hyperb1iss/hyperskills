@@ -32,9 +32,7 @@ if '--version' in sys.argv:
     print({version!r})
     sys.exit(0)
 prompt = sys.stdin.read()
-counter = LOG.with_suffix('.count')
-index = int(counter.read_text()) if counter.exists() else 0
-counter.write_text(str(index + 1))
+index = len(LOG.read_text().splitlines()) if len(RESPONSES) > 1 and LOG.exists() else 0
 with LOG.open('a') as log:
     log.write(json.dumps({{'argv': sys.argv, 'prompt': prompt, 'cwd_entries': os.listdir('.'),
                           'home': os.environ.get('HOME'), 'config': os.environ.get('CLAUDE_CONFIG_DIR')}}) + '\\n')
@@ -189,7 +187,9 @@ class ReaderStageTests(unittest.TestCase):
         binary = self.fake([event('{"a": 1, "b": 2, "c": 0}')])
         report = MOD.score(run, cases, MODEL, VERSION, 2, binary, self.root / 'score.json', jobs=2)
         self.assertEqual(sorted(row['trial'] for row in report['rows']), ['000000', '000002'])
-        self.assertTrue(all(row['accuracy'] == 1.0 and row['invalid_repeats'] == 0 for row in report['rows']))
+        for row in report['rows']:
+            self.assertEqual(row['invalid_repeats'], 0, row['repeats'])
+            self.assertEqual(row['accuracy'], 1.0)
         self.assertEqual(report['skipped_counts'], {'no_edited_md': 1, 'trial_not_valid': 2})
         means = {row['arm']: row for row in report['means']}
         self.assertEqual(set(means), {'baseline', 'explicit', 'discovery'})

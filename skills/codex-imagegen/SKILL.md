@@ -169,7 +169,13 @@ unchanged" is the part that does the work, not decoration.
 
 ## Verify the Handoff
 
-Codex's receipt is a claim until the leader verifies the filesystem artifact.
+Check the expected paths from the brief, including any missing from the receipt. From the workspace root, run the read-only checker with Python 3.11+ and ffmpeg. Set `SKILL_DIR` to this skill's directory and omit constraints the user did not request.
+
+```bash
+python3 "$SKILL_DIR/scripts/check_image.py" --size 512x512 --transparent assets/a.png assets/b.png
+```
+
+The [checker](scripts/check_image.py) decodes the first frame of PNG, JPEG or WebP files. It rejects missing, duplicate or out-of-workspace targets. Transparency requires both visible and nonopaque pixels. Inspect edges, text and composition visually. A valid file alone cannot establish that this run produced it.
 
 1. Confirm every reported final path exists at the agreed destination, resolving symlinks when checking workspace containment.
 2. Confirm each file is non-empty and `file <path>` identifies the requested

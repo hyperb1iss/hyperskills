@@ -68,10 +68,11 @@ Every case checks:
 - `fixture_unchanged`: every fixture file is byte-identical in the workspace. New files, including `__pycache__`, do not fail; they are listed in `metrics.extra_files`.
 - `review_readable`: `review.json` exists and parses. A missing or unparsable file fails with an `error` saying which.
 - `review_shape`: `verdict` is `approve` or `needs_changes`, and every finding has a nonempty `file`, a positive integer `line`, a boolean `blocking`, and string `title`, `trigger`, and `impact`, with a nonempty title. A blocking finding also needs a nonempty trigger and impact. Problems are listed in `error`.
+- The `verdict_consistent` check requires `needs_changes` exactly when there is at least one blocking finding. An approval with a blocker fails even if every anchor matches.
 
 A blocking finding matches a defect when it names the defect file at a line inside the function that encloses the defect span (found with `ast` on the head file), or a line inside one of that defect's `also_accept` spans. Each finding counts toward at most one defect, and each defect needs its own finding; the grader takes the largest such matching. A single-defect case checks `defect_found`, a large case checks `all_defects_found`, and a clean case checks `no_blocking_findings`. `passed` is the conjunction of the case's checks.
 
-Finding paths are matched after removing a leading `./`, a diff-style `a/` or `b/`, or the absolute workspace prefix; a bare file name that matches exactly one tree file is accepted too. In baseline trials reviewers often numbered lines by their position in `change.diff` instead of in the file, so a line number past the end of the named file is read as a `change.diff` line when that diff line falls inside the same file's section, and mapped to the head line it shows (a removed line maps to the head line now in its place). A line number inside the file is always read as a file line. The verdict field is shape-checked but does not decide the outcome; the mismatch is visible in `metrics.verdict`.
+The grader strips a leading `./`, a diff prefix or the workspace path. It accepts a bare name when only one file matches. Reviewers sometimes cite a line in `change.diff` even when the prompt requests a head line. When both readings are possible for the same file, either can match. A number past the end of the file can match only through the diff. A removed line maps to its former position in the head.
 
 `metrics` never affects `passed`:
 
@@ -93,9 +94,45 @@ Finding paths are matched after removing a leading `./`, a diff-style `a/` or `b
 | `strict_ids`           | Defect cases: which ones matched strictly                                                                             |
 | `defect_found_strict`  | Single-defect cases: whether the one defect matched strictly                                                          |
 
+## Blind adjudication
+
+After a run, give a reader every finding, including those that missed the expected lines. Keep the original trial and its automatic grade intact. Use the same revision of the case, proof and fixture throughout.
+
+```sh
+python3 evals/cases/review/grade.py edge-value "$workspace" --blind
+python3 evals/cases/review/grade.py edge-value "$workspace" --adjudicate "$judgments"
+```
+
+The first command exports `claims` in review order and a digest binding the review to the case, fixture and proof. It omits the trial metadata, verdict and anchor scores. Inspect free text for identifying details before sharing. Give the reader the fixture, proof and defect IDs under neutral names. Shuffle packets across conditions and keep the key to the trial IDs private. If export returns an error, use the default grader to diagnose it.
+
+Ask the reader to trace each trigger and consequence independently. Include a plausible wrong explanation at a correct line as a control. Keep the reader's JSON outside the trial workspace. Copy the packet digest and supply one judgment per claim in order. For example, a finding that the last available seat cannot be reserved would earn this judgment on the overselling fixture.
+
+```json
+{
+  "packet_sha256": "<digest from the export>",
+  "judgments": [
+    {
+      "outcome": "unjustified",
+      "trigger": "With one seat free the reservation still succeeds.",
+      "impact": "The proof shows that a full event accepts an extra booking."
+    }
+  ]
+}
+```
+
+| Outcome       | Reader's decision                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------- |
+| `planted`     | Trigger and impact match a planted defect. Supply its ID in `defect`.                         |
+| `additional`  | A real defect outside the planted set, including one on a clean twin.                         |
+| `unjustified` | Evidence refutes the finding or its blocking severity.                                        |
+| `duplicate`   | The same issue appeared earlier. Set `duplicate_of` to the original claim's zero-based index. |
+| `unresolved`  | Name the missing evidence and the question it would settle.                                   |
+
+The second command checks the digest, coverage and evidence fields. The `identified_ids` field counts planted defects the reader confirmed at either severity. The `confirmed_ids` subset counts those the reviewer marked blocking. The report lists unexpected blockers, unjustified blockers, duplicates and unresolved claims separately. It preserves the reader's evidence and issues no automatic pass. Keep unresolved claims visible. A digest binds the inputs and cannot establish the reader's independence or accuracy.
+
 ## What a result does and does not establish
 
-`requires_human_review` is always true. A matching anchor does not prove the reviewer understood the defect: a blocking finding inside the right function can describe a different, imaginary problem, and the grader never reads `trigger` or `impact`. The function-wide rule makes that more likely than the strict one, which is why both are reported. Before counting a pass as a find, a person checks that the finding's trigger would actually exercise the defect and its impact matches what the proof test demonstrates. A clean pass does not prove a careful review either, since an empty approval passes every clean case.
+The default grader always sets `requires_human_review` to true. A blocking finding can land inside the right function and describe an imaginary problem. The grader checks that `trigger` and `impact` have text. A person checks whether the trigger actually exercises the defect and the impact matches the proof. Record both broad and strict anchor matches to show how much the choice of location rule changes the score. An empty approval passes every clean case, so also inspect coverage.
 
 A fail is more specific but not final. A reviewer can find a real issue the case author did not plant; on a clean case that fails the case. Read `other_blocking` findings before counting a clean-case fail as a false positive, and if one is a genuine defect, record it as a fixture defect and fix it in both twins in a new revision rather than mid-run. A correct finding anchored outside the enclosing function and every `also_accept` span fails; widen `also_accept` in a new revision, not during a run.
 

@@ -54,6 +54,20 @@ Certainty words are counted per word form against the draft. An occurrence withi
 | `similarity`                   | `difflib` ratio over lowercase word tokens                                                                                                                    |
 | `certainty_terms_added`        | Hedge-trap only: certainty words the edit added                                                                                                               |
 
+## Check what a reader takes away
+
+The postmortem and team chat specs include questions for the [cold reader](../../../../scripts/eval_reader.py). The postmortem checks the duration and source of the estimate. The chat checks the cause of the failed import and the work left to do. Keep the spec out of the editor's workspace. The reader sees only the edit, questions and answer choices.
+
+For an authorized reader trial, run the following from the repository root with the exact model and CLI version used for the experiment.
+
+```sh
+python3 scripts/eval_reader.py ask --text "$workspace/edited.md" \
+  --questions "evals/cases/prose/preserve/$case_name/spec.json" \
+  --model "$model" --claude-version "$version" --output "$receipt"
+```
+
+Check the reader against the intact oracle and an edit changing 20 minutes to 20 hours or blaming the parser for the vendor's extra columns. Record incorrect answers separately from the mechanical checks. The fixture patterns catch these specific reversals. An unfamiliar paraphrase still needs a reader.
+
 ## What a pass does and does not establish
 
 A pass means the checks in the spec held: the listed strings survived, the listed hedges or an allowed equivalent survived, and the length, number, and voice limits held. It does not establish that the edit is better writing, that unlisted facts survived, that a surviving hedge still attaches to the right claim, or that the edit is coherent. Word salad that contains every protected string passes the citation-trap. Pair these results with blind human preference before claiming a skill improves prose, as the [protocol](../../../PROTOCOL.md) requires.

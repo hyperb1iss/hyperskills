@@ -58,7 +58,7 @@ Use review guidance to connect a question to its evidence: "Start with the trans
 
 ## Answer the deploy questions in the body
 
-When the change deploys behavior that someone must watch or be able to reverse, reviewers who operate the system tend to ask the same four questions, and a reviewer who rereads the body each round, as review agents do, does not see an answer left in a comment thread. Put the answers in the rollout section, in this shape, and refresh them when a push changes them. A change with nothing to roll back or watch says so in one line.
+When operators must watch or reverse a change, include the relevant answers in the rollout section. Refresh them as behavior changes, within the authorized editing scope.
 
 | Question           | What the body states                                                                                                                                                                          |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -95,7 +95,7 @@ Keep receipts tied to the tested revision and relevant environment. A changed SH
 | Squash with an identical final tree                                | Preserve applicable content evidence; rerun checks dependent on history or the new head            |
 | Live external behavior is the claim                                | Recheck when external state may have changed                                                       |
 
-Do not claim CI passed for a new head because an earlier run passed. GitHub's merge requirements and repository rules still govern. A content-equivalence check can justify reusing local evidence; it cannot waive required checks. When a CI lane is the only end-to-end proof, name its result for the current head SHA. A reviewer who sees a green result quoted for an older SHA under a newer head asks again on every round until the body carries the new result, so re-request review after the lane finishes rather than before.
+GitHub's merge requirements and repository rules still govern. When a CI job is the only end-to-end proof, name its result for the current head SHA. Wait for that result before an authorized review re-request.
 
 After a push that changes the described behavior, refresh an agent-owned body within the authorized scope. Update claims that actually changed. If the user froze the description, put factual drift in the session handoff and wait for authorization to edit the frozen artifact.
 
@@ -117,7 +117,7 @@ A diagram is a factual claim. Draw only verified components and ordering. Includ
 
 ## Edit and publish without losing human work
 
-Writing a draft and posting it are different actions. Publish only when the user has authorized the relevant external action. A request to open a PR authorizes creating that PR; a request to draft its body does not. Sending review replies needs its own applicable authorization.
+Apply existing authorization separately to opening a PR, editing its body, sending replies and requesting reviews. A draft stays local unless publication is authorized. Permission to reply leaves a frozen body untouched.
 
 Human-authored bodies, titles, and drafts remain read-only until the user authorizes editing them. An explicit request to polish an existing human-authored body supplies that authorization within its stated scope. A freeze remains binding. Do not interpret routine branch maintenance as permission to rewrite human prose.
 
@@ -137,6 +137,8 @@ Read back the saved body after a write. Inspect rendering when available to catc
 
 When replies are authorized, give each substantive finding a clear disposition: fixed with a commit or test, no action with a reason, deferred with a concrete follow-up, or stale with evidence. A reply can cover related comments without spamming one message per sentence.
 
+Preserve the exchange. Once someone has answered a reply, add a follow-up instead of editing what they answered. When sharing a finding from a private review is authorized, describe the concern and reviewed revision before explaining the fix. Leave private material out.
+
 Explain what changed and why it addresses the concern. Credit useful catches. Take valid nits when they fit the request, but inspect automated suggestions instead of accepting them mechanically. Answer the thread and leave resolution to the reviewer unless the user or repository explicitly authorizes resolving it.
 
 Use the project voice and required attribution. Under the Nova contract, final PR comment replies end on their own final line with:
@@ -149,7 +151,7 @@ A generated-by footer in a PR body can stay; do not remove attribution as part o
 
 Put the disposition first, then the causal reason and supporting check. For an unresolved design choice, state the recommendation and the trade-off the reviewer is deciding. A reply should answer the original concern without requiring the reviewer to infer the answer from a commit link or an unrelated green suite.
 
-A deploy question that returns after you replied means the body lacks the who, when, or where, not the what. Move the answer into the body's rollout section and say so in the reply. An inline thread closes on a receipt: the commit, the deletion that turned the new test red, the live check with its table. Lead with that, and take a reviewer's "push back if you disagree" literally when the evidence is on your side; a counterexample with a measurement closes a thread in one round. A third round of requested changes is answered after the checkpoint in `implement`, not before it: the reply says what the rounds had in common and where the fix is going.
+When a deploy question returns, check the owner, timing and environment against current evidence. Include the answer in the reply and update the rollout section only when authorized. At the review checkpoint in `implement`, explain any shared cause and the remedy. Keep independent regressions visible.
 
 ## Voice and prose cleanup
 
@@ -169,16 +171,16 @@ Default to one PR; split only when review domains differ (a correctness fix that
 
 ## Anti-Patterns
 
-| Mistake                                           | Correction                                                       |
-| ------------------------------------------------- | ---------------------------------------------------------------- |
-| Paste a changelog as the explanation              | Explain the problem, behavior, and design                        |
-| Fill every heading for a small fix                | Keep only sections that help review                              |
-| Repeat old green CI against a new head            | Check which evidence remains applicable and run required checks  |
-| Assume the base is `main`                         | Read the PR's actual base                                        |
-| Overwrite a human's latest edit                   | Re-read and merge only authorized changes                        |
-| Turn a limitation into unsolicited implementation | Complete authorized requirements and state real boundaries       |
-| Publish because drafting finished                 | Check the action is authorized                                   |
-| Answer a deploy question in a reply thread        | Put it in the body's rollout section and refresh it on each push |
+| Mistake                                           | Correction                                                      |
+| ------------------------------------------------- | --------------------------------------------------------------- |
+| Paste a changelog as the explanation              | Explain the problem, behavior, and design                       |
+| Fill every heading for a small fix                | Keep only sections that help review                             |
+| Repeat old green CI against a new head            | Check which evidence remains applicable and run required checks |
+| Assume the base is `main`                         | Read the PR's actual base                                       |
+| Overwrite a human's latest edit                   | Re-read and merge only authorized changes                       |
+| Turn a limitation into unsolicited implementation | Complete authorized requirements and state real boundaries      |
+| Publish because drafting finished                 | Check the action is authorized                                  |
+| Leave rollout facts stale after a reply           | Refresh authorized sections or flag drift in the handoff        |
 
 ## Worked examples and basis
 

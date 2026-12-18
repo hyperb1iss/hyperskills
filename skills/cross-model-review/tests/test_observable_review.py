@@ -700,7 +700,7 @@ class ObservableReviewTests(unittest.TestCase):
         self.assertEqual(copied.stat().st_mode & 0o777, 0o400)
         self.assertEqual(json.loads(capture.read_text())["prompt"], copied.read_text())
         metadata = json.loads((review_dir / "meta.json").read_text())
-        self.assertEqual(metadata["prompt_file"], str(copied))
+        self.assertEqual(metadata["prompt_file"], str(copied.resolve()))
         self.assertEqual(
             metadata["prompt_sha256"], hashlib.sha256(copied.read_bytes()).hexdigest()
         )
@@ -729,6 +729,26 @@ class ObservableReviewTests(unittest.TestCase):
                 self.assertEqual(status["state"], "failed")
                 self.assertEqual(status["wrapper_exit_code"], 143)
                 self.assertIsNone(status["final_file"])
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+    def test_cleanup_reaps_leader_before_probing_descendants(self) -> None:
+        from unittest.mock import Mock, patch
+
+        spec = importlib.util.spec_from_file_location("review_runner", RUNNER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        leader = Mock(pid=123)
+        leader.poll.side_effect = [None, -signal.SIGTERM]
+
+        def signal_group(pid, signum):
+            if signum == 0:
+                if leader.poll.call_count < 2:
+                    raise PermissionError("leader exiting")
+                raise ProcessLookupError
+
+        with patch.object(module.os, "killpg", side_effect=signal_group):
+            module.terminate_process_tree(leader)
+        leader.wait.assert_called_once()
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
     def test_cleanup_kills_term_ignoring_descendants_after_leader_exit(self) -> None:

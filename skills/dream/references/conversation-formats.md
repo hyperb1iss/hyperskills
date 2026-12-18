@@ -86,27 +86,16 @@ Project identity can change during a rollout. Keep relevant cwd and git context 
 
 Newer session metadata can identify an inherited prefix through `history_base` and mark a child's own history with `subagent_history_start_ordinal`. A reverted thread can retain its thread ID while using a different rollout ID. Follow these identities when present; do not assume a filename UUID always equals the logical thread ID or count inherited records as new child work.
 
-A visible-message projection for a selected rollout:
+For a selected Codex JSONL file, run the read-only helper from the skill directory with Python 3.11+. Output includes private message text. Keep it local and within the authorized scope.
 
 ```bash
-jq -c '
-  select(.type == "response_item" and .payload.type == "message")
-  | select(.payload.role == "user" or .payload.role == "assistant")
-  | select(.payload.channel != "analysis")
-  | {
-      time: .timestamp,
-      role: .payload.role,
-      channel: .payload.channel,
-      text: [
-        .payload.content[]?
-        | select(.type == "input_text" or .type == "output_text")
-        | .text
-      ] | join("\n")
-    }
-' ROLLOUT.jsonl
+python3 scripts/project_rollout.py ROLLOUT.jsonl --cwd /project
+python3 scripts/project_rollout.py ROLLOUT.jsonl --cwd /project --after "$checkpoint"
 ```
 
-Select one canonical visible-message lane, then use lifecycle events only for additional metadata. Do not count the same message again when `event_msg` repeats it. Structured user messages can contain harness-injected instructions or environment context; they are not all conversational instructions from the human.
+The helper emits visible response text for the exact recorded directory. It skips lifecycle duplicates, tools and images. Inspect other relevant directories and tool results separately. For forks, verify the first new JSONL line and supply its one-based number with `--from-line` on every run. An event ordinal can differ from a file line.
+
+The last row carries a candidate checkpoint for this selection. Resume checks the complete prefix and rereads directory changes before emitting new rows. A partial final line waits for the next run. Discard output on error. Only record coverage after checking the emitted messages and resolving pending captures. A user-role record can contain injected context.
 
 ## Supplementary indexes
 

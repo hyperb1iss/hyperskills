@@ -4,7 +4,7 @@ Use the optional runner when a Claude CLI review needs progress visibility and d
 
 ## Launch and Observe
 
-Write the complete brief to a file. Include the original request, exact scope, captured diff or revision, relevant project constraints, and permitted actions. Safe mode disables automatic project instruction discovery; the brief must carry the constraints the reviewer needs.
+Write the original request, exact scope, trusted project constraints and permitted actions into the brief. The runner grants Read, Glob and Grep. It cannot run Git. For a change review, include the captured diff or a readable path to it, the revisions it represents and the relevant callers. Include the before version if the diff omits necessary context. Safe mode can omit project rules and still run managed hooks.
 
 ```bash
 python3 <skill-dir>/scripts/run_claude_review.py \

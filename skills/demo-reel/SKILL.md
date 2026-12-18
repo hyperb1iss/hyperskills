@@ -79,11 +79,11 @@ node scripts/capture-web.mjs --still card.png --at 1200 --url 'assets/card.html#
 node scripts/capture-web.mjs --transparent --frames timer/ --seconds 16 \
   --url 'assets/timer.html#map=0:0,1.5:1.5,6:46.5,16:56.5'
 
-# An agent on camera, sandboxed. Sign in once, prove with fixtures, dry-run, then shoot.
-scripts/agent-take.sh --login                     # once: a login dir just for takes
+# Prove with fixtures before signing in for a take.
 scripts/agent-take.sh --prove --allow acme --env ACME_DEMO=1 --skill path/to/skills/acme \
   --tool 'Bash(acme:*)' --tool 'Skill(acme)' --probe 'acme config show' --probe-expect 'no config'
-scripts/agent-take.sh --dry-run ...   # same options; prints env, argv and settings
+scripts/agent-take.sh --login                     # once: a login dir just for takes
+scripts/agent-take.sh --dry-run ...   # preview take settings with credentials masked
 scripts/agent-take.sh --dir ~/example-studio ...  # launches in this terminal
 
 # Review and verify.
@@ -91,7 +91,9 @@ scripts/contact-sheet.sh --at 0,2,10.4,15 reel.mp4 review/cuts.png
 scripts/verify-mp4.sh --expect-size 3840x2160 --expect-fps 60 --expect-duration 60 --max-freeze 6 reel.mp4
 ```
 
-`acme` stands for the user's product: its CLI, its demo variable, its skill. Prove the sandbox with fixtures and stand-in tools, never by pointing a probe at a real login or real configuration. A maximum freeze longer than the longest deliberate hold catches a reel that stalls.
+`acme` stands for the product's CLI, demo variable and skill. Use a stand-in for probes. Each probe needs an expected result. The proof uses an empty login directory and omits the take's credentials, so rehearse the signed-in take separately.
+
+Set the freeze limit above the longest deliberate hold. Where even one black frame would spoil a shot, set `--max-black` below the frame duration. Inspect [the motion between stills](references/verify.md) on the delivered file.
 
 Every script takes `--help`, prints JSON with `--json` where an agent loops on it, and uses stable exit codes: 0 ok, 1 a check failed, 2 usage, 3 a dependency is missing, 4 bad input or a failed step (`capture-web.mjs` adds 5 for an encoder failure, and `doctor.sh` reports a missing requirement as a failed check, exit 1). `scripts/agent-take.sh` uses only flags checked against Claude Code 2.1.306 and Codex 0.163.0 `--help`, and settings keys checked against the Claude Code binary's settings schema; recheck on newer versions.
 
