@@ -90,10 +90,14 @@ mk -f lavfi -i "color=c=black:s=1280x720:r=30:d=1.5" -f lavfi -i "testsrc2=s=128
 mk -f lavfi -i "testsrc2=s=1280x720:r=30:d=1" \
   -vf "tpad=stop_mode=clone:stop_duration=2,format=yuv420p,$tags" \
   -c:v libx264 -preset veryfast -crf 20 "$TMP/frozen.mp4"
+mk -f lavfi -i "testsrc2=s=160x96:r=24:d=1" \
+  -f lavfi -i "anullsrc=r=16000:cl=mono:d=2" \
+  -vf "tpad=start_mode=clone:start=5:stop_mode=clone:stop=6,setpts=PTS+0.5/TB,format=yuv420p,$tags" \
+  -fps_mode passthrough -c:v libx264 -threads 1 -crf 0 -c:a aac "$TMP/holds.mp4"
 mk -f lavfi -i "testsrc2=s=320x180:r=60:d=1" \
   -vf "drawbox=c=black:t=fill:enable='eq(n,29)',format=yuv420p,$tags" \
   -c:v libx264 -preset veryfast -crf 20 "$TMP/flash.mp4"
-for clip in good untagged blackstart frozen flash; do
+for clip in good untagged blackstart frozen holds flash; do
   [ -s "$TMP/$clip.mp4" ] && ok || bad "synthesize $clip.mp4"
 done
 
@@ -118,6 +122,16 @@ expect "wrong frame rate fails" 1 "$SH" "$V" --expect-fps 60 "$TMP/good.mp4"
 expect "wrong size fails" 1 "$SH" "$V" --expect-size 3840x2160 "$TMP/good.mp4"
 expect "duration out of tolerance fails" 1 "$SH" "$V" --expect-duration 4 "$TMP/good.mp4"
 expect "a frozen tail fails --max-freeze" 1 "$SH" "$V" --max-freeze 1.5 "$TMP/frozen.mp4"
+expect "a hold exactly at the limit fails" 1 "$SH" "$V" --allow-black-start --max-black none \
+  --max-freeze 1.5 "$TMP/blackstart.mp4"
+expect "short holds are reported without enforcing a limit" 0 "$SH" "$V" --json "$TMP/holds.mp4"
+valid_json "short hold report"
+contains "six frozen frames at the start" '"duration": 0.25'
+contains "seven frozen frames end before the audio" '"duration": 0.29166'
+expect "a short hold breaks a 200ms limit" 1 "$SH" "$V" --max-freeze 0.20 "$TMP/holds.mp4"
+contains "the freeze check fails" 'FAIL freeze'
+expect "seven frames at 24fps fit a 292ms limit" 0 "$SH" "$V" --max-freeze 0.292 "$TMP/holds.mp4"
+expect "normal motion passes a sub-frame limit" 0 "$SH" "$V" --max-freeze 0.01 "$TMP/good.mp4"
 expect "repeated frames fail --min-unique" 1 "$SH" "$V" --min-unique 0.8 "$TMP/frozen.mp4"
 contains "unique ratio is reported" 'unique_frames'
 expect "usage error" 2 "$SH" "$V" --expect-size huge "$TMP/good.mp4"
