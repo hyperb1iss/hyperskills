@@ -15,3 +15,9 @@ Anthropic's [Fable 5.2 prompting guide](https://platform.claude.com/docs/en/buil
 ## 2026-12-16 review
 
 The stacked-chain row replaced a hand cascade (`--onto` per layer, push bottom-first) with GitHub's native stacks, checked against `gh stack sync --help`, `gh stack merge --help`, and the vendored gh-stack skill from github/gh-stack v0.3.0 on gh 2.106.0. Per that help, `sync` rebases merged parents with `--onto` against the commit GitHub merged and pushes atomically with per-branch leases, and `merge` lands a PR plus every unmerged PR below it in one all-or-nothing operation; the extension's skill states that `gh pr merge` cannot merge a stack. Exit code 9 means stacked PRs are unavailable on the repository; there the squash-merge `--onto` row still applies layer by layer.
+
+## 2026-12-18 review
+
+The installed `gh stack merge --help` gives stack numbers precedence over PR numbers. It describes an interactive selector and says noninteractive execution or `--yes` merges the resolved target without prompting. The fake CLI in `tests/test_stack_target.py` exercises the read-only comparison with colliding numbers, an unapproved tip and changed heads. It cannot verify the live API, picker or merge queue. Reads and the eventual merge are separate operations.
+
+On Git 2.56.1 two one-line patches to `x.py` changed `print("x")` to `print("a b")` and `print("ab")` respectively. Both yielded the stable patch ID `d99ebe4cfae89febbc966a2e772de756104532ae`. They print different strings.
