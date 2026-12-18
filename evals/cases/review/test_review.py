@@ -330,6 +330,17 @@ class ExecutionTests(unittest.TestCase):
 
 
 class GraderTests(unittest.TestCase):
+    def test_identified_defect_can_be_nonblocking(self):
+        case = 'edge-value'
+        review = review_of(case, 'oracle')
+        review['findings'][0]['blocking'] = False
+        review['verdict'] = 'approve'
+        packet = grade(case, review, blind=True)
+        judgment = {'outcome': 'planted', 'defect': 'defect', 'trigger': 'full', 'impact': 'oversold'}
+        metrics = grade(case, review, decisions={'packet_sha256': packet['packet_sha256'], 'judgments': [judgment]})
+        self.assertEqual(metrics['identified_ids'], ['defect'])
+        self.assertEqual(metrics['confirmed_ids'], [])
+
     def test_semantic_results_are_separate_from_anchors_and_cover_every_finding(self):
         case = 'edge-value'
         claim = review_of(case, 'oracle')['findings'][0]

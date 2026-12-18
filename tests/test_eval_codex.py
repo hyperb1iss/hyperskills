@@ -28,11 +28,12 @@ assert not config['agents']['enabled']
 entry = home / '.agents/skills/check/SKILL.md'
 prompt = sys.stdin.read()
 mode = prompt.splitlines()[0]
-assert entry.exists() == (mode in ('explicit', 'discovery'))
+assert entry.exists() == (mode in ('explicit', 'discovery', 'relative'))
 assert ('sentinel' in prompt) == (mode == 'explicit')
 if entry.exists():
-    print(json.dumps(dict(type='item.completed', item=dict(type='command_execution', command=f'cat {entry}',
-          exit_code=0, aggregated_output=entry.read_text() if mode == 'discovery' else str(entry)))))
+    arg = os.path.relpath(entry) if mode == 'relative' else str(entry)
+    print(json.dumps(dict(type='item.completed', item=dict(type='command_execution', command=f'cat {arg}',
+          exit_code=0, aggregated_output=str(entry) if mode == 'explicit' else entry.read_text()))))
 Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text('not json' if mode == 'invalid' else '{}')
 if mode == 'failed':
     print(json.dumps(dict(type='turn.failed')))
@@ -60,7 +61,7 @@ class CodexReviewTests(unittest.TestCase):
             cli.chmod(0o700)
             req = {k: str(root / k) for k in ('home', 'workspace', 'skills', 'prompt', 'metrics')}
             config = dict(model='trial', settings=dict(codex_bin=str(cli), codex_version=version, effort='medium'))
-            arm = mode if mode in ('explicit', 'discovery') else 'baseline'
+            arm = {'explicit': 'explicit', 'discovery': 'discovery', 'relative': 'discovery'}.get(mode, 'baseline')
             (root / 'request').write_text(json.dumps(dict(**req, arm=arm, configuration=config)))
             result = subprocess.run([sys.executable, ADAPTER, root / 'request'], capture_output=True, text=True,
                                     env=dict(os.environ, CANARY='must not enter the CLI'))
@@ -86,3 +87,6 @@ class CodexReviewTests(unittest.TestCase):
         self.trial('unmatched', False)
         self.trial('baseline', False, version='another version')
         self.trial('invalid')
+
+    def test_relative_entry_read(self):
+        self.assertEqual(self.trial('relative')['skills_loaded'], ['check'])

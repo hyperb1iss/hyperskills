@@ -274,7 +274,7 @@ def adjudicate(case, packet, decisions):
     if not isinstance(rows, list) or len(rows) != len(claims):
         raise ValueError('provide one judgment per claim in packet order')
     defects = {d['id'] for d in planted_defects(case)}
-    confirmed = set()
+    identified, confirmed = set(), set()
     result = {'grading_scope': 'reader-adjudication', 'packet_sha256': packet['packet_sha256'],
               'judgments': rows, 'defects_total': len(defects), 'additional_blockers': [],
               'unjustified_blockers': [], 'duplicates': [], 'unresolved': []}
@@ -285,8 +285,9 @@ def adjudicate(case, packet, decisions):
         outcome = row.get('outcome')
         if outcome == 'planted':
             defect = row.get('defect')
-            if defect not in defects or defect in confirmed:
+            if defect not in defects or defect in identified:
                 raise ValueError(f'judgment {index} needs a known, unmatched defect id')
+            identified.add(defect)
             if claim['blocking']:
                 confirmed.add(defect)
         elif outcome in ('additional', 'unjustified'):
@@ -301,7 +302,7 @@ def adjudicate(case, packet, decisions):
             result['unresolved'].append(index)
         else:
             raise ValueError(f'unknown outcome for judgment {index}')
-    return dict(result, confirmed_ids=sorted(confirmed))
+    return dict(result, identified_ids=sorted(identified), confirmed_ids=sorted(confirmed))
 
 
 def main():

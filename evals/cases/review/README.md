@@ -128,7 +128,7 @@ Ask the reader to trace each trigger and consequence independently. Include a pl
 | `duplicate`   | The same issue appeared earlier. Set `duplicate_of` to the original claim's zero-based index. |
 | `unresolved`  | Name the missing evidence and the question it would settle.                                   |
 
-The second command checks the digest, coverage and evidence fields. Its `reader-adjudication` report lists confirmed blocking defect IDs, extra and unjustified blockers, duplicates and unresolved claims separately. It preserves the reader's evidence and issues no automatic pass. Keep unresolved claims visible. A digest binds the inputs and cannot establish the reader's independence or accuracy.
+The second command checks the digest, coverage and evidence fields. The `identified_ids` field counts planted defects the reader confirmed at either severity. The `confirmed_ids` subset counts those the reviewer marked blocking. The report lists unexpected blockers, unjustified blockers, duplicates and unresolved claims separately. It preserves the reader's evidence and issues no automatic pass. Keep unresolved claims visible. A digest binds the inputs and cannot establish the reader's independence or accuracy.
 
 ## What a result does and does not establish
 

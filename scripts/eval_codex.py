@@ -52,7 +52,7 @@ def inspect_events(events: list[dict], skills: Path, metrics: dict) -> None:
     observed = []
     for entry in sorted(skills.glob('*/SKILL.md')):
         content = entry.read_text().strip()
-        if content and any(c.get('exit_code') == 0 and str(entry) in c.get('command', '')
+        if content and any(c.get('exit_code') == 0 and str(entry.relative_to(skills)) in c.get('command', '')
                            and content in c.get('aggregated_output', '') for c in commands):
             observed.append(entry.parent.name)
     metrics['observed_full_reads'] = observed
