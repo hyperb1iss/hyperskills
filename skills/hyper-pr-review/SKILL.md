@@ -1,6 +1,6 @@
 ---
 name: hyper-pr-review
-description: Use this skill when conducting a code review, from a focused diff to a deep maintainability audit. Activates on mentions of review this PR, pull request review, review my branch, review the diff, pre-merge review, deep review, thermonuclear review, or code quality audit. Use cross-model-review to dispatch a different model.
+description: Review code changes or re-review a pull request after fixes, new commits or a rebase. Use for a branch or diff review, a deep code quality audit, or checking whether earlier findings are resolved. For a second model use cross-model-review. For writing a PR description or answering feedback use super-good-pr.
 ---
 
 # Hyper PR Review
@@ -36,7 +36,7 @@ Use `cross-model-review` for independent dispatch when different readers can cov
 
 Compare base and head with the same input. Find the actor or caller that reaches the changed path. A missing test deserves a finding when you can name the changed behavior left unprotected. Check version-sensitive semantics against pinned code, local help or primary documentation. Use project memory as a lead. Recheck old assumptions. Before relying on an empty search, confirm it could find the relevant implementation.
 
-Check what CI actually ran against this artifact. Neither a red status alone nor a green gate decides the verdict. Report a traced regression even if a required check caught it. Separate unrelated infrastructure failures from defects and flag weakened checks.
+Check what CI actually ran against this artifact. A status alone cannot decide the verdict. Report a traced regression even if CI caught it. Block a change that weakens a required gate without preserving its coverage. Separate unrelated infrastructure failures from defects.
 
 For each candidate, choose the quickest decisive check:
 
@@ -78,9 +78,9 @@ Name the revisions, checks, material gaps and scope of approval. Give a reproduc
 
 ## Act Only Within the Requested Role
 
-A review stays read-only. When the user also requests fixes, adjudicate first, then implement and verify the new artifact. Apply the project's human approval requirements and the user's publishing scope.
+A review stays read-only. When the user also requests fixes, adjudicate first, then implement and verify the new artifact. For changes to public behavior, durability, permissions, isolation, schemas, provider requirements or acceptance gates, name any decision reserved for a human. Automated review cannot satisfy a required human approval.
 
-Before an authorized post, read existing replies and review bodies, recheck both live revisions and verify inline anchors. Submit one coherent review. A comment-only GitHub review neither approves nor requests changes. Match the action to the authority granted. Use `super-good-pr` for replies and preserve the prior discussion when handing off.
+Before an authorized post, read existing replies and review bodies, recheck both live revisions and verify inline anchors. Submit one coherent review. A comment-only GitHub review neither approves nor requests changes. Match the action to the authority granted. Use `super-good-pr` for replies. Carry open threads to the successor when a PR is replaced.
 
 ## Research Basis
 

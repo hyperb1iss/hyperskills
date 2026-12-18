@@ -137,6 +137,8 @@ Read back the saved body after a write. Inspect rendering when available to catc
 
 When replies are authorized, give each substantive finding a clear disposition: fixed with a commit or test, no action with a reason, deferred with a concrete follow-up, or stale with evidence. A reply can cover related comments without spamming one message per sentence.
 
+Preserve the exchange. Once someone has answered a reply, add a follow-up instead of editing what they answered. When sharing a finding from a private review is authorized, describe the concern and reviewed revision before explaining the fix. Leave private material out.
+
 Explain what changed and why it addresses the concern. Credit useful catches. Take valid nits when they fit the request, but inspect automated suggestions instead of accepting them mechanically. Answer the thread and leave resolution to the reviewer unless the user or repository explicitly authorizes resolving it.
 
 Use the project voice and required attribution. Under the Nova contract, final PR comment replies end on their own final line with:
