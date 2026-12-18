@@ -66,3 +66,20 @@ Observed: one agent-authored pull request drew eight requests for changes from o
 Observed the same day, on a second pull request: a change of about 25,000 lines drew sixteen requests for changes in seventeen hours from three reviewing agents. One reviewer carried two findings for six rounds that the base branch also had, and the change had narrowed both. With the guidance above in place for its last round, that reviewer pointed at the platform underneath, and a 761-line platform change was opened to serve the one caller. A second reviewer then blocked the fix the first had asked for and requested a new platform operation. The maintainer closed the platform change and lifted the block: "there is always a deeper underlying simplicity to these kinds of issues." The ordered remedies in Later Rounds, the rule that a defect on the base does not block, and the rule that a remedy in another layer is a question and never a condition come from that pull request.
 
 Limits: two pull requests on one day in one repository, pulling in opposite directions (the first was ended by a fix in the layer underneath, the second was made worse by asking for one). The ordering is the maintainer's judgment about which mistake costs more, and nothing here measures it.
+
+## 2026-12-18 review
+
+[OpenAI's GPT-6.3 Astra guidance](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.3-astra.md#prompting-best-practices), checked 2026-12-18, recommends testing the removal of broad directions one at a time with the same tasks and production reasoning settings. The [Codex permission profile documentation](https://developers.openai.com/codex/permissions) describes explicit filesystem denials. In a disposable local control, an initial minimal profile allowed a sibling read. With the root and temporary directories denied and workspace access granted explicitly, the fixture read succeeded and the sibling read failed. Only the discovery control returned the unique fact in a staged test skill. The CLI showed four system skills in both arms. These checks cover this host and CLI version.
+
+The [history suite](../../../evals/cases/history/README.md) covers four development cases and three related quota variants in the holdout split. Each run used two repeats per case and arm, randomized with seed 734. Codex CLI 0.179.0 requested GPT-6.3 Astra at medium effort through a local provider. Its events omitted the served model ID and cost. No infrastructure failures were excluded. Each cell below counts reviews passing deterministic checks, including the disposition, verdict, coverage and example results.
+
+| Revision                                       | No project skill | Explicit | Native discovery |
+| ---------------------------------------------- | ---------------- | -------- | ---------------- |
+| Original at `fb310f4`                          | 14/14            | 14/14    | 12/14            |
+| Re-review instructions only, development cases | 8/8              | 8/8      | 8/8              |
+| Shorter draft                                  | 14/14            | 14/14    | 14/14            |
+| Final entrypoint                               | 14/14            | 14/14    | 14/14            |
+
+One original discovery trial found the moved failure but called the earlier defect fixed. Another reported that files were inaccessible without a corresponding command in its trace. Neither recorded a full skill read. Rescoring saved command events with relative paths included showed full entrypoint reads in 5 of 14 original discovery trials and 6 of 14 final trials. The counts are lower bounds.
+
+The final entrypoint shrank from 3,128 to 1,375 whitespace-delimited words. The decision to keep it rests on removing contradictory advice and duplicated prose. The no-skill arm already solved every history. The cases share code, the quota variants represent a single family, and the prompt supplies the prior review in one turn. These trials cannot establish higher accuracy, lower cost, session continuity or equivalence on real pull requests.

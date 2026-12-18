@@ -15,12 +15,12 @@ The coordinating reviewer checks proposed falsifiers, discards disproved candida
 
 ## 0. Necessity & Ownership
 
-Run this lens first on any foundation, platform layer or contract change. It deletes the most code for the least review time, and automated review defaults to correctness: it reviews the code as written and rarely asks whether it should exist.
+For platform and contract work, identify the downstream guarantee before estimating the cost of the implementation.
 
-- **Who calls it?** For every new public field, option, route, mode, table, wrapper or generated artifact, name the caller in this change or an already merged one. "A future consumer might need it" is not a consumer. A capability lands with its first consumer; until then it is speculative surface. Delete on silence.
+- **Who calls it?** Trace the consumer of a new option, route or wrapper. Look for external clients, version skew or a planned rollout before calling a capability unused. When no requirement or caller needs it, show what removal would simplify.
 - **The public-field membership test**: a public field stays only if the caller must provide it, the platform cannot derive it, or it is a real product capability. A test that needs a knob gets a test seam, not a production option.
 - **Relocating is not deleting.** When a reply says a concept was removed, verify the package exports, the emitted declaration types and the route table, not the reply. Hidden behind an internal entry point with a second facade on top is the characteristic shape.
-- **Write the layer's contract in one sentence, then diff the file list against it** before reading any code. Modules outside the sentence are findings. When you find several mechanisms for one concern, ask whether the concern belongs in this layer before asking how to unify them; removing the concern is usually the stronger cut.
+- **Write the layer's contract in one sentence, then diff the file list against it** before reading any code. Trace apparent exceptions back to a requirement before reporting excess scope. When you find several mechanisms for one concern, ask whether the concern belongs in this layer before asking how to unify them; removing the concern is usually the stronger cut.
 - **Count the operating modes** (with or without a session, with or without compute, keyed and unkeyed) before reviewing lines. A mode nobody asked for is usually the most expensive thing in the design.
 - **Review a foundation by its downstream consequences.** If dependent layers already exist, read what the contract forced them to do (shared locks, orchestration in callers, platform concepts leaking into product code). Those are architectural consequences of the foundation, not cleanup for later.
 - **Dead surface is mechanical.** Unused exports, files, fields with no reader and routes with no client call site can be swept by a tool; ask for the sweep before the author combs by hand.
@@ -74,7 +74,7 @@ Hunt changes that work now but make future correctness depend on a maintainer re
 - **Reporting bar**: name the exact coupled locations or hidden assumption, a plausible one-sided edit that breaks it, the material impact, and why compiler, test, or validation feedback is unlikely to catch it. "These files must stay in sync" is a lead to investigate, not a finding by itself.
 - **Remedy preference**: the smallest root-cause fix. Remove obsolete state or layers, enforce the invariant at its owning boundary, derive behavior from one source, or add a mechanical assertion that fails on drift.
 
-- **Two definitions of one identity.** Hand-maintained mirrors are the commonest fragility: image hash inputs kept beside the Dockerfile, a repository list in three places, a predicate in SQL and again in application code, a hash over a map the peer sorts, exclusion globs in two packages. Treat the second copy as a finding; the remedy is to derive from the source of truth and keep one parity test.
+- **Two definitions of one identity.** Hand-maintained mirrors are the commonest fragility: image hash inputs kept beside the Dockerfile, a repository list in three places, a predicate in SQL and again in application code, a hash over a map the peer sorts, exclusion globs in two packages. Show how a one-sided change can break behavior. Where both copies encode the same contract, consider deriving one from the other or testing parity.
 
 ## 5. Nerf Detector
 
