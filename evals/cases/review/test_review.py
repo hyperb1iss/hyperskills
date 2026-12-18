@@ -330,6 +330,44 @@ class ExecutionTests(unittest.TestCase):
 
 
 class GraderTests(unittest.TestCase):
+    def test_blocking_duplicate_survives_a_nonblocking_first_report(self):
+        case = 'edge-value'
+        claim = review_of(case, 'oracle')['findings'][0]
+        review = dict(verdict='needs_changes', findings=[dict(claim, blocking=False), claim, claim, claim])
+        packet = grade(case, review, blind=True)
+        original = dict(outcome='planted', defect='defect', trigger='full', impact='oversold')
+        decisions = dict(packet_sha256=packet['packet_sha256'], judgments=[
+            original, dict(original, outcome='duplicate', duplicate_of=0),
+            dict(outcome='additional', trigger='partial refund', impact='wrong total'),
+            dict(outcome='unjustified', trigger='one seat remains', impact='reservation succeeds'),
+        ])
+        result = grade(case, review, decisions=decisions)
+        self.assertEqual(result['confirmed_ids'], ['defect'])
+        self.assertNotIn('consolidation', result)
+        decisions['retained_blockers'] = [1, 3]
+        result = grade(case, review, decisions=decisions)
+        self.assertEqual(result['consolidation'], dict(kept=[0], lost=[2], unjustified=[3], unresolved=[]))
+        decisions['retained_blockers'] = []
+        self.assertEqual(grade(case, review, decisions=decisions)['consolidation']['lost'], [0, 2])
+
+    def test_consolidation_counts_a_cause_once_and_rejects_invalid_indices(self):
+        case = 'edge-value'
+        claim = review_of(case, 'oracle')['findings'][0]
+        review = dict(verdict='needs_changes', findings=[claim, claim, claim, dict(claim, blocking=False)])
+        packet = grade(case, review, blind=True)
+        row = dict(outcome='additional', trigger='partial refund', impact='wrong total')
+        decisions = dict(packet_sha256=packet['packet_sha256'], judgments=[
+            row, dict(row, outcome='duplicate', duplicate_of=0),
+            dict(row, outcome='unresolved'), dict(row, outcome='unjustified'),
+        ])
+        for retained in ([0], [1], [1, 0]):
+            decisions['retained_blockers'] = retained + [2]
+            result = grade(case, review, decisions=decisions)
+            self.assertEqual(result['consolidation'], dict(kept=[0], lost=[], unjustified=[], unresolved=[2]))
+        for invalid in (None, '1', [False], [-1], [0, 0], [4], [3], [[]]):
+            decisions['retained_blockers'] = invalid
+            self.assertFalse(grade(case, review, decisions=decisions)['passed'])
+
     def test_identified_defect_can_be_nonblocking(self):
         case = 'edge-value'
         review = review_of(case, 'oracle')
