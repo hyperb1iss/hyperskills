@@ -700,7 +700,7 @@ class ObservableReviewTests(unittest.TestCase):
         self.assertEqual(copied.stat().st_mode & 0o777, 0o400)
         self.assertEqual(json.loads(capture.read_text())["prompt"], copied.read_text())
         metadata = json.loads((review_dir / "meta.json").read_text())
-        self.assertEqual(metadata["prompt_file"], str(copied))
+        self.assertEqual(metadata["prompt_file"], str(copied.resolve()))
         self.assertEqual(
             metadata["prompt_sha256"], hashlib.sha256(copied.read_bytes()).hexdigest()
         )
