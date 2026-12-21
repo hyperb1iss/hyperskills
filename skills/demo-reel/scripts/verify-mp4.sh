@@ -169,11 +169,11 @@ field() {
   printf '%s\n' "$1" | awk -F= -v k="$2" '$1 == k { sub(/^[^=]*=/, ""); print; exit }'
 }
 
-vinfo=$(probe v:0 stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,color_primaries,color_transfer,color_space,color_range,bit_rate)
+vinfo=$(probe v:0 stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,color_primaries,color_transfer,color_space,color_range,bit_rate,start_pts,time_base,duration_ts)
 if [ -z "$(field "$vinfo" codec_name)" ]; then
   bail 4 video_stream "no video stream in $file"
 fi
-finfo=$(ffprobe -v error -show_entries format=duration,bit_rate,size -of default=nw=1 "$file" 2>/dev/null)
+finfo=$(ffprobe -v error -show_entries format=start_time,duration,bit_rate,size -of default=nw=1 "$file" 2>/dev/null)
 ainfo=$(probe a:0 stream=codec_name,sample_rate,channels)
 
 codec=$(field "$vinfo" codec_name)
@@ -201,18 +201,37 @@ rate_decimal() {
 fps=$(rate_decimal "$r_rate")
 avg_fps=$(rate_decimal "$avg_rate")
 
-# Keep single-frame black flashes for the caller's duration check.
-detect=$(ffmpeg -nostdin -hide_banner -v info -i "$file" -an \
-  -vf "blackdetect=d=0:pic_th=0.995:pix_th=0.10,freezedetect=n=-60dB:d=0.5" \
-  -f null - 2>&1)
+# At d=0, ordinary motion starts and ends a freeze on the same frame.
+# Each freeze_end marks the first frame of the next run. Measure the
+# difference in ticks before converting to seconds, including at EOF.
+detect=$(set -o pipefail
+  ffmpeg -nostdin -nostats -hide_banner -v info -i "$file" -map 0:v:0 -an \
+    -vf "blackdetect=d=0:pic_th=0.995:pix_th=0.10,setpts=PTS-STARTPTS,freezedetect=n=-60dB:d=0,metadata=mode=print" \
+    -f null - 2>&1 | awk -v base="$(field "$vinfo" time_base)" -v ticks="$(field "$vinfo" duration_ts)" \
+    -v video="$(field "$vinfo" start_pts)" -v file="$(field "$finfo" start_time)" -v total="$duration" '
+    BEGIN {
+      split(base, tb, "/")
+      offset = seconds(video) - file
+      if (ticks !~ /^[0-9]+$/) ticks = (total - offset) * tb[2] / tb[1]
+    }
+    function seconds(n) { return n * tb[1] / tb[2] }
+    function hold(end) {
+      printf "freeze %.9f %.9f %.15g\n", offset + seconds(start), offset + seconds(end), seconds(end - start)
+    }
+    /black_start:/ { print }
+    /frame:[0-9]+ +pts:/ { frame++; split($0, fields, "pts:"); pts = fields[2] + 0 }
+    /lavfi\.freezedetect\.freeze_start=/ { first = frame }
+    /lavfi\.freezedetect\.freeze_end=/ {
+      if (first && first != frame) hold(pts)
+      start = pts
+      first = 0
+    }
+    END { if (first) hold(ticks) }')
 if [ $? -ne 0 ]; then
   bail 4 decode "ffmpeg could not decode $file"
 fi
 black_list=$(printf '%s\n' "$detect" | sed -n 's/.*black_start:\([0-9.e+-]*\) black_end:\([0-9.e+-]*\) black_duration:\([0-9.e+-]*\).*/\1 \2 \3/p')
-freeze_list=$(printf '%s\n' "$detect" | awk -v total="${duration:-0}" '
-  /lavfi.freezedetect.freeze_start:/ { start = $NF; open = 1 }
-  /lavfi.freezedetect.freeze_end:/ { if (open) { printf "%s %s %.6f\n", start, $NF, $NF - start; open = 0 } }
-  END { if (open) printf "%s %s %.6f\n", start, total, total - start }')
+freeze_list=$(printf '%s\n' "$detect" | sed -n 's/^freeze //p')
 
 first_luma=''
 if [ "$check_start" -eq 1 ]; then
@@ -290,7 +309,7 @@ if [ "$check_start" -eq 1 ]; then
   record first_frame "$ok" "mean luma >= $min_luma" "mean luma ${first_luma:-unknown}"
 fi
 if [ -n "$max_freeze" ]; then
-  longest=$(printf '%s\n' "$freeze_list" | awk 'NF == 3 && $3 > m { m = $3 } END { printf "%.3f", m + 0 }')
+  longest=$(printf '%s\n' "$freeze_list" | awk 'NF == 3 && $3 > m { m = $3 } END { print m ? m : 0 }')
   ok=$(awk -v l="$longest" -v m="$max_freeze" 'BEGIN { print (l < m) ? 1 : 0 }')
   record freeze "$ok" "no frozen stretch of ${max_freeze}s or more" "longest ${longest}s"
 fi
