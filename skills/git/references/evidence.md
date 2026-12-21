@@ -21,3 +21,13 @@ The stacked-chain row replaced a hand cascade (`--onto` per layer, push bottom-f
 The installed `gh stack merge --help` gives stack numbers precedence over PR numbers. It describes an interactive selector and says noninteractive execution or `--yes` merges the resolved target without prompting. The fake CLI in `tests/test_stack_target.py` exercises the read-only comparison with colliding numbers, an unapproved tip and changed heads. It cannot verify the live API, picker or merge queue. Reads and the eventual merge are separate operations.
 
 On Git 2.56.1 two one-line patches to `x.py` changed `print("x")` to `print("a b")` and `print("ab")` respectively. Both yielded the stable patch ID `d99ebe4cfae89febbc966a2e772de756104532ae`. They print different strings.
+
+## 2026-12-21 review
+
+Observed with ten whole-task Git cases run through the installed Claude Code 2.1.354 and Codex 0.179.0 CLIs: Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.3 Astra at low effort, with no skill, this skill as released, and the shorter text that replaced it.
+
+- The released body was longer than 20,000 characters, so its end was missing whenever Claude Code reattached the skill after a compaction. The safety and anti-pattern lists repeated rules the sections above them already state, and were cut.
+- With the released text loaded, Astra stopped partway through one development case. It quoted this skill: "Your Git instructions prohibit rebasing genuinely shared branches." The user had asked for the branch to be brought up to date with a teammate's commits on it, and Astra finished the same task with no skill. The rebase row now says who has to agree and when, and a paragraph says a teammate's commit is work to carry along rather than a reason to stop.
+- On five held-out cases, two repeats each, the shorter text passed 26 of 30, the released text 26 of 30, and no skill 25 of 30. That is a tie on thirty trials each. It does not rule out a small difference in either direction.
+
+Limits: both Claude models passed nearly every case with nothing loaded, so these cases cannot show what the skill adds for them. They stay out of the repository for that reason. Astra had twelve of the thirteen misses, eleven of them on two cases and in every arm. In one, a rebase had to carry the branch's change into code that main had rewritten. In the other, Astra traced a regression to the right commit, read only the file with the symptom, and missed that the same commit broke a second file. The skill does not address either yet.
