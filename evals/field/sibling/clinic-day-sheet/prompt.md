@@ -1,0 +1,1 @@
+portland's front desk says patients booked late in the day are missing from the printed day sheet and turn up on the next day's one instead. e.g. ines varga is at 5:30pm on thursday june 12 but she's on the sheet for the 13th. they run `python -m carebook day-sheet` every morning. can you fix that?

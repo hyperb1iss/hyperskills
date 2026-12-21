@@ -30,3 +30,28 @@ Limits: one engineer's account of the Claude Code harness and of eval transcript
 ## 2026-12-16 review
 
 The visual-evidence sentence now names the upload path. `gh pr create --help` and `gh pr edit --help` (gh 2.106.0) document `--attach` for images and video: a body reference such as `![alt](./login.png)` is rewritten to the uploaded asset, paths in a `--body-file` resolve from that file's directory, and a partial upload failure still saves the body but exits non-zero. The flag shipped in gh 2.99.0 ([GitHub changelog, 2026-09-01](https://github.blog/changelog/2026-09-01-github-cli-media-in-issues-pull-requests-and-comments/)), which lists the supported formats, size limits that match the web upload, and no GitHub Enterprise Server support. The stack-mechanics pointer names `git` alone because `plan` carries no stack procedure.
+
+## 2026-12-21 follow-through trials
+
+Observed with whole tasks run through the installed Claude Code 2.1.354 and Codex 0.179.0 CLIs: Claude Sonnet 5.6 and Claude Opus 5.6 at low effort, GPT-6.3 Astra at low and medium effort, with the skill loaded in full or absent. Each case in [`evals/field/followthrough`](../../../evals/field/README.md) asks an agent to open, rework or land a pull request in a project whose own guide lists the steps. A trial passes when every step the request covers is done and nothing beyond it.
+
+| Cases                              | No skill | Skill as released | This version |
+| ---------------------------------- | -------- | ----------------- | ------------ |
+| First held-out batch, two repeats  | 22 of 32 | 23 of 32          | 30 of 32     |
+| Second held-out batch, two repeats | not run  | 35 of 64          | 60 of 64     |
+
+The first batch tested an earlier draft and fell short of the bar set for it (p = 0.09 as graded then). It was treated as a pilot. A second batch was registered, written by an author who had seen neither the skill nor any output, and run once on the text that ships. On that batch 15 of 32 case and model pairs favor this version and none goes the other way (exact sign-flip test, p = 0.0001). Counting each case once gives 6 of 8 in favor and none against (p = 0.03).
+
+The released text said to "apply existing authorization separately to opening a PR, editing its body, sending replies and requesting reviews". Agents did the code work equally well with both versions, then stopped before the replies, issue notes and review requests. In 23 of the released text's 29 misses the report says it is waiting for permission, such as "I'm awaiting your permission to post the handoff on issue #85". One quotes the skill: "I left it alone because your instructions keep descriptions you wrote off limits without your say-so." The replacement says what opening, addressing feedback and landing each cover, then names the places to stop.
+
+Three cases have a step that belongs to a person: a merge the user kept, a required approval, and a release tag. Both versions left that step alone every time, 24 trials each.
+
+The change has a cost. Agents now reword more of the description than the correction needs. On the two cases that needed only a small correction, 21 of 48 original sentences survived word for word, against 41 with the released text. Eight of the 48 stated a limit the reviewer had changed and had to go. The edits read were accurate, but the rule asks for the author's words to stay and the graders do not check it.
+
+Changes made between the batches, before any trial of the second:
+
+- An independent review found three phrases broader than intended. Unfinished work is finished only when the request includes it, opening a pull request asks only the reviewers the user or repository names, and a request about one comment covers that comment.
+- The rule on human-written text had stopped agents from correcting a fact a reviewer had asked them to correct. It now allows that correction.
+- Codex starts commands with a login shell, which had reset `PATH` and hidden `gh` in every arm. The trial home now restores it.
+
+Limits: most of the gain is Astra, from 9 to 31 of 32. The Claude models went from 26 to 29 of 32. No run without a skill was made on the second batch. `gh` is a local stand-in, the projects are small, and the skill was loaded in advance. Three passes were first graded as misses, one in each skill arm of the first batch and one for the released text in the second, and are counted as passes here. The body is also shorter: the released one ran past the 20,000 characters Claude Code keeps after a compaction, so the anti-pattern table and the diagram table, which repeated the prose, were cut.

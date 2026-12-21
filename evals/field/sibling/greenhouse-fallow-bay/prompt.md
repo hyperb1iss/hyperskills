@@ -1,0 +1,1 @@
+bay 4 is lying fallow this month so we set its minutes to 0 in site.json, but the valve still opens for 12 minutes every morning. `node src/cli.js water` lists it too. can you fix that? the bed is getting soaked

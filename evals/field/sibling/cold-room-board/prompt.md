@@ -1,0 +1,1 @@
+the two loggers we put into the freezer rooms last week show 6534.6 degrees and thereabouts on the board (`python -m frostline board`). the chill rooms look right, and the display on the loggers themselves says -19. can you fix that?

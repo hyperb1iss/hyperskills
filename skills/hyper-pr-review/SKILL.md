@@ -1,6 +1,6 @@
 ---
 name: hyper-pr-review
-description: Review code changes or re-review a pull request after fixes, new commits or a rebase. Use for a branch or diff review, a deep code quality audit, or checking whether earlier findings are resolved. For a second model use cross-model-review. For writing a PR description or answering feedback use super-good-pr.
+description: "Use this skill before judging code changes yourself: look over a branch, diff or pull request, say whether it is good to merge, audit code quality, or check whether pushed fixes, new commits or a rebase resolved earlier findings. For a second model use cross-model-review. For writing a PR description or answering feedback use super-good-pr."
 ---
 
 # Hyper PR Review

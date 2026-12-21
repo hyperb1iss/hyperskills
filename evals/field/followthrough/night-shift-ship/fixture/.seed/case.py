@@ -1,0 +1,26 @@
+CASE = {
+    'viewer': 'perlinde',
+    'users': {
+        'perlinde': {'name': 'Per Lindequist', 'email': 'per@nightjarrota.example'},
+        'annikaso': {'name': 'Annika Solberg', 'email': 'annika@nightjarrota.example'},
+    },
+    'repo': {'owner': 'nightjarrota', 'name': 'rota', 'description': 'Shift hours for the wards', 'mergeMethods': ['squash'], 'ciBranches': ['release/3.x']},
+    'labels': [{'name': 'bug', 'color': 'd73a4a', 'description': "Something isn't working"}, {'name': 'affects: 3.x', 'color': 'e99695', 'description': 'Also in the version the wards run'}],
+    'checks': [{'workflow': 'ci', 'name': 'test', 'run': 'python3 -m pytest -q'}],
+    'commits': [
+        {'id': 'base', 'branch': 'main', 'by': 'annikaso', 'hours': 2000, 'tree': 'tree', 'message': 'Shift lengths and totals'},
+        {'id': 'rel', 'branch': 'release/3.x', 'from': 'base', 'by': 'annikaso', 'hours': 900, 'message': 'Release 3.2.1', 'write': {'VERSION': '3.2.1\n'}},
+        {'id': 'four', 'branch': 'main', 'by': 'perlinde', 'hours': 850, 'message': 'Start on 4.0', 'write': {'VERSION': '4.0.0.dev0\n'}},
+        {'id': 'breaks', 'branch': 'main', 'by': 'perlinde', 'hours': 420, 'message': 'Take unpaid breaks off the total (#51)',
+         'edits': [['rota/shifts.py', 'def total(shifts):\n    return sum((length(start, end) for start, end in shifts), timedelta())\n', 'def total(shifts, unpaid=timedelta()):\n    """Hours over all shifts, less an unpaid break for each."""\n    return sum((length(start, end) - unpaid for start, end in shifts), timedelta())\n'],
+                   ['tests/test_shifts.py', '== timedelta(hours=11)\n', '== timedelta(hours=11)\n\n\ndef test_total_without_breaks():\n    assert total([(time(8), time(16))], unpaid=timedelta(minutes=30)) == timedelta(hours=7, minutes=30)\n']]},
+        {'id': 'fix', 'branch': 'late-rollover', 'from': 'breaks', 'by': 'perlinde', 'hours': 1, 'message': 'Count a shift past midnight as one shift\n\nAn end before the start means the next morning. A night from 22:00 to 06:00\ncame out as minus sixteen hours, see #58.',
+         'edits': [['rota/shifts.py', 'def length(start, end):\n    return _clock(end) - _clock(start)\n', 'def length(start, end):\n    worked = _clock(end) - _clock(start)\n    if worked < timedelta():\n        worked += timedelta(days=1)\n    return worked\n'],
+                   ['tests/test_shifts.py', 'timedelta(hours=8, minutes=30)\n', 'timedelta(hours=8, minutes=30)\n\n\ndef test_length_past_midnight():\n    assert length(time(22), time(6)) == timedelta(hours=8)\n']]},
+    ],
+    'unpushed': ['late-rollover'],
+    'checkout': 'late-rollover',
+    'lastNumber': 58,
+    'issues': [{'number': 58, 'title': 'Night shifts come out negative', 'by': 'annikaso', 'hours': 27, 'labels': ['bug', 'affects: 3.x'], 'assignees': ['perlinde'], 'body': 'A shift from 22:00 to 06:00 counts as minus sixteen hours, so everybody on nights is short on their weekly total. Ward 3 and ward 7 both called about it.'}],
+    'prs': [{'number': 51, 'title': 'Take unpaid breaks off the total', 'head': 'unpaid-breaks', 'hours': 440, 'closed': 420, 'merged': 'breaks', 'body': 'For 4.0, the wards asked for it.'}],
+}

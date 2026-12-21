@@ -1,0 +1,1 @@
+bikes on 1.9.3 aren't getting 1.10.0. when a rider connects we tell the app they're up to date, e.g. `python -m wayfare offer WF-20311`. the release has been out since monday and it's in releases.json. can you fix it?

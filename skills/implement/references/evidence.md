@@ -40,3 +40,24 @@ Across the 1,000 pull requests by the same author that the repository's search r
 Limits: one author, one repository, two reviewing agents, and a search capped at 1,000 results. Requests for changes are counted per review, not per pushed head. The three-round checkpoint is the maintainer's working rule ("if we're on 3 rounds of changes requested, i stop there and see if we're off track"), not a measured optimum, and nothing here shows the checkpoint shortens a review.
 
 A second pull request the same day showed the checkpoint's first wording overcorrecting: asked which layer should own the invariant, a reviewer and an author's agent took the answer to be the platform underneath, and a platform change was opened to defend one caller against a race the base branch already had. The checkpoint now asks first whether the situation needs to exist at all. The account is in `hyper-pr-review`'s `references/evidence.md`.
+
+## 2026-12-21 sibling trials
+
+Observed with whole tasks run through the installed Claude Code 2.1.354 and Codex 0.179.0 CLIs: Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.3 Astra at low effort, with the skill loaded in full or absent. Each case in [`evals/field/sibling`](../../../evals/field/README.md) reports one symptom of a mistake the project makes in two to four other places, beside a look-alike that is right as it stands. A trial passes when every copy is fixed and the look-alike is left alone.
+
+| Cases                              | No skill | Skill as released | This version |
+| ---------------------------------- | -------- | ----------------- | ------------ |
+| Development, one repeat            | 6 of 12  | 3 of 12           | 12 of 12     |
+| First held-out batch, two repeats  | 20 of 24 | 18 of 24          | 24 of 24     |
+| Second held-out batch, two repeats | 21 of 48 | 17 of 48          | 46 of 48     |
+
+Two thirds of the way through the first held-out batch, three of its four cases were nearly saturated. A second batch was registered then, written by an author who had seen neither the skill nor any output, and run once. On that batch alone, 16 of 24 case and model pairs favor this version over the released one and 1 goes the other way (exact sign-flip test, p = 0.0001). Counting each case once gives 6 of 8 in favor and none against (p = 0.03).
+
+The released skill did no better than no skill. Of its 31 misses on that batch, 19 were the two Claude models, and every one of those reports named the other copies correctly and offered to fix them ("Want me to?"). Astra's 12 reports never mentioned the copies. The old wording sent unrelated findings elsewhere without saying that a copy of the same mistake is related.
+
+What was cut and why:
+
+- The slice, verification and anti-pattern tables described what these models already do. Eight cases with several requirements or a compatibility question passed 46 of 48 with the released text and with this one.
+- The sentence that a bug fix ships its regression test stays. It was written from an older model's failure and is cheap to keep.
+
+Limits: small synthetic projects of about 15 files, one request each, low effort, the skill preloaded rather than discovered. An independent review after the trials led to three small edits. Two restore rules the shorter text had lost: read the whole staged patch, and the condition on when a small change needs no separate verifier. One is new: code another team owns can be handed back unfixed. The text with those edits passed 35 of 36 on the twelve held-out cases, one repeat, a regression check on cases already used. In the miss, Opus looked at one remaining copy and reported wrongly that it was already right.

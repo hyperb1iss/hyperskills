@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: Use this skill when coordinating independent agents with explicit ownership, dependencies, integration, and verification. Activates on mentions of swarm, parallel agents, multi-agent, orchestrate, fan-out, wave dispatch, research army, unleash, dispatch agents, or parallel work.
+description: "Use this skill before starting two or more agents on one job: split work across agents, run a swarm or wave, fan out, unleash a research army, or pull parallel results back together. Covers who owns which files, shared resources, briefs, dependencies, integration, and verification."
 ---
 
 # Multi-Agent Orchestration

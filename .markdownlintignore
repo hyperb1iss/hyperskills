@@ -3,3 +3,4 @@ skills/deslop/references/fixtures/
 evals/cases/*/**
 !evals/cases/*/README.md
 evals/replay/prompts/
+evals/field/*/**

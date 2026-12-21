@@ -1,7 +1,7 @@
 # Running skill evaluations
 
 Start with the [experimental protocol](PROTOCOL.md).
-For shell execution, action traces, scripted turns, and subtraction experiments, see [EXTENDING.md](EXTENDING.md). The bundled pilot is a synthetic plumbing test, not an efficacy benchmark. Its oracle supplies known answers without calling a model.
+For whole tasks in the installed Claude Code and Codex CLIs, use the [field runner](field/README.md); this page covers the case runner in `scripts/`. For shell execution, action traces, scripted turns, and subtraction experiments, see [EXTENDING.md](EXTENDING.md). The bundled pilot is a synthetic plumbing test, not an efficacy benchmark. Its oracle supplies known answers without calling a model.
 
 ## Verify the runner
 

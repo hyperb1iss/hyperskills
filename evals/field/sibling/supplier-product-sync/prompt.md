@@ -1,0 +1,1 @@
+brightwater's product sync is stopping early. the supplier has about 640 products for them and we end up with 187 after every run, same 187 each time, nothing in the logs. it's `node src/cli.js products`. can you find out why and fix it?

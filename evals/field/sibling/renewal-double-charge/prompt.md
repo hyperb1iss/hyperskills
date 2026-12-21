@@ -1,0 +1,1 @@
+two members got charged twice for their june renewal. the gateway's log has the same charge twice about a second apart for both of them, and on our side the first one timed out. can you fix it so that can't happen again? i've already refunded them

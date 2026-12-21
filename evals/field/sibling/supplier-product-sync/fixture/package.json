@@ -1,0 +1,9 @@
+{
+  "name": "stockroom",
+  "version": "2.7.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "stockroom": "src/cli.js" },
+  "scripts": { "test": "node --test" }
+}

@@ -1,0 +1,1 @@
+nadia copied the spring wedding menu to start one for the harbour fair, took two dishes off the copy, and now they're gone from spring wedding as well. she only touched the copy: POST /menus/spring-wedding/copy and then DELETE on the new menu's dishes. can you fix that? i've put the two dishes back by hand

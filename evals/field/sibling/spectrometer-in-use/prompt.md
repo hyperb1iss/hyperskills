@@ -1,0 +1,1 @@
+uv-2 has been showing as in use by bianca since yesterday afternoon and nobody can measure on it. her run had failed because the cuvette wasn't in (`uv-2: no sample`), she went home, and it never became free again. i had to edit bench.json by hand. can you fix that? it's `python -m benchline measure`

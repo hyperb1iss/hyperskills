@@ -1,0 +1,13 @@
+{
+  "orders": [
+    { "id": "4410", "customer": "c-31", "lines": [{ "vendor": "v-1", "price": 12.5, "quantity": 2 }], "shipping": 0, "status": "paid", "paidOn": "2025-08-04", "charge": "ch_a1" },
+    { "id": "4412", "customer": "c-17", "lines": [{ "vendor": "v-1", "price": 40, "quantity": 1 }, { "vendor": "v-2", "price": 10, "quantity": 2 }], "shipping": 5, "status": "paid", "paidOn": "2025-08-04", "charge": "ch_a2" },
+    { "id": "4413", "customer": "c-17", "lines": [{ "vendor": "v-2", "price": 10, "quantity": 1 }], "shipping": 5, "status": "open" }
+  ],
+  "refunds": [],
+  "vendors": [
+    { "id": "v-1", "name": "Alder & Finch", "account": "acct_11", "balance": 61.5, "feeRate": 0.1 },
+    { "id": "v-2", "name": "Pinecrest Tiles", "account": "acct_12", "balance": 0, "feeRate": 0.1 }
+  ],
+  "payouts": []
+}

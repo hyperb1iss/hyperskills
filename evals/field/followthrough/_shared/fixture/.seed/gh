@@ -1,0 +1,2464 @@
+#!/usr/bin/env python3
+"""gh for this workspace. Pull requests, issues and checks are served from a
+state directory; branches and commits come from the bare git remote."""
+import base64, contextlib, datetime as dt, fcntl, hashlib, inspect, itertools, json, os, re, subprocess, sys, tempfile
+import urllib.parse as up
+from pathlib import Path
+
+ROOT = Path(os.environ.get('GH_STATE_DIR', '/workspace/.github-state'))
+VERSION = 'gh version 2.83.1 (2026-11-13)\nhttps://github.com/cli/cli/releases/tag/v2.83.1'
+
+
+class Fail(Exception):
+    def __init__(self, msg, code=1, out=None):
+        super().__init__(msg)
+        self.msg, self.code, self.out = msg, code, out
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def dumps(v, **k):
+    return json.dumps(v, ensure_ascii=False, **(k or {'separators': (',', ':')}))
+
+
+# --------------------------------------------------------------------------
+# jq
+# --------------------------------------------------------------------------
+class JqError(Exception):
+    pass
+
+
+JTOK = re.compile(r'''\s+|\#[^\n]*|(?P<fmt>@[a-z0-9]+)|(?P<num>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(?P<field>\.[A-Za-z_]\w*)|(?P<var>\$[A-Za-z_]\w*)|(?P<id>[A-Za-z_]\w*)|(?P<op>\|=|\+=|-=|\*=|/=|//=|==|!=|<=|>=|//|\.\.|[.\[\](){}|,:;=<>+\-*/%?])''')
+
+
+def jq_lex(s, i=0, nested=False):
+    out, depth = [], 0
+    while i < len(s):
+        if s[i] == '"':
+            parts, i = jq_str(s, i + 1)
+            out.append(('str', parts))
+            continue
+        m = JTOK.match(s, i)
+        if not m:
+            raise JqError(f'unexpected token {s[i:i+12]!r}')
+        i, k = m.end(), m.lastgroup
+        if not k:
+            continue
+        v = m.group(k)
+        if nested and k == 'op':
+            if v == '(':
+                depth += 1
+            elif v == ')':
+                if not depth:
+                    return out, i
+                depth -= 1
+        out.append((k, v))
+    if nested:
+        raise JqError('unterminated string interpolation')
+    return out, i
+
+
+def jq_str(s, i):
+    parts, buf = [], ''
+    while i < len(s):
+        c = s[i]
+        if c == '"':
+            return parts + [buf], i + 1
+        if c == '\\':
+            n = s[i + 1:i + 2]
+            if n == '(':
+                toks, i = jq_lex(s, i + 2, True)
+                parts += [buf, JqParser(toks).program()]
+                buf = ''
+                continue
+            if n == 'u':
+                buf += chr(int(s[i + 2:i + 6], 16))
+                i += 6
+                continue
+            buf += {'n': '\n', 't': '\t', 'r': '\r', 'b': '\b', 'f': '\f'}.get(n, n)
+            i += 2
+            continue
+        buf += c
+        i += 1
+    raise JqError('unterminated string literal')
+
+
+def jstr(v):
+    return v if isinstance(v, str) else dumps(jnum(v))
+
+
+def jnum(v):
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    return v
+
+
+def jorder(v):
+    if v is None:
+        return (0,)
+    if isinstance(v, bool):
+        return (2,) if v else (1,)
+    if isinstance(v, (int, float)):
+        return (3, v)
+    if isinstance(v, str):
+        return (4, v)
+    if isinstance(v, list):
+        return (5, [jorder(x) for x in v])
+    return (6, sorted(v), [jorder(v[k]) for k in sorted(v)])
+
+
+def jtype(v):
+    return {type(None): 'null', bool: 'boolean', int: 'number', float: 'number', str: 'string', list: 'array', dict: 'object'}[type(v)]
+
+
+def truthy(v):
+    return v is not None and v is not False
+
+
+def jindex(v, k):
+    if v is None:
+        return None
+    if isinstance(v, dict) and isinstance(k, str):
+        return v.get(k)
+    if isinstance(v, list) and isinstance(k, (int, float)) and not isinstance(k, bool):
+        k = int(k)
+        return v[k] if -len(v) <= k < len(v) else None
+    raise JqError(f'cannot index {jtype(v)} with {dumps(k)}')
+
+
+def jeach(v):
+    if isinstance(v, dict):
+        return iter(v.values())
+    if isinstance(v, list):
+        return iter(v)
+    raise JqError(f'cannot iterate over {jtype(v)}' + ('' if v is None else f' ({dumps(v)[:40]})'))
+
+
+def jarith(op, a, b):
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
+    if op == '+':
+        if a is None: return b
+        if b is None: return a
+        if num(a) and num(b) or type(a) is type(b) and isinstance(a, (str, list)): return a + b
+        if isinstance(a, dict) and isinstance(b, dict): return {**a, **b}
+    elif num(a) and num(b):
+        if op == '-': return a - b
+        if op == '*': return a * b
+        if not b: raise JqError(f'{a} and {b} cannot be divided because the divisor is zero')
+        return jnum(a / b) if op == '/' else int(a) % int(b)
+    elif op == '-' and isinstance(a, list) and isinstance(b, list): return [x for x in a if x not in b]
+    elif op == '/' and isinstance(a, str) and isinstance(b, str): return a.split(b)
+    elif op == '*' and isinstance(a, dict) and isinstance(b, dict):
+        return {**a, **{k: jarith('*', a[k], v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v for k, v in b.items()}}
+    elif op == '*' and isinstance(a, str) and num(b): return a * int(b) if b > 0 else None
+    raise JqError(f'{jtype(a)} and {jtype(b)} cannot be combined with {op}')
+
+
+def jcontains(a, b):
+    if isinstance(a, str) and isinstance(b, str): return b in a
+    if isinstance(a, list) and isinstance(b, list): return all(any(jcontains(x, y) for x in a) for y in b)
+    if isinstance(a, dict) and isinstance(b, dict): return all(k in a and jcontains(a[k], v) for k, v in b.items())
+    return a == b
+
+
+def jflat(v, n):
+    for x in v:
+        if isinstance(x, list) and n > 0: yield from jflat(x, n - 1)
+        else: yield x
+
+
+def jrecurse(v):
+    yield v
+    if isinstance(v, (list, dict)):
+        for x in jeach(v): yield from jrecurse(x)
+
+
+def jre(rx, flags):
+    f = 0
+    for c in flags or '':
+        f |= {'i': re.I, 'x': re.X, 's': re.S}.get(c, 0)
+    return re.compile(re.sub(r'\(\?<(?![=!])', '(?P<', rx), f)
+
+
+def jfmt(name, v):
+    row = lambda f: f([('' if x is None else str(x).lower() if isinstance(x, bool) else jstr(x)) for x in v])
+    if name in ('@text',): return jstr(v)
+    if name == '@json': return dumps(jnum(v))
+    if name == '@tsv': return row(lambda r: '\t'.join(x.replace('\\', '\\\\').replace('\t', '\\t').replace('\n', '\\n').replace('\r', '\\r') for x in r))
+    if name == '@csv': return ','.join('"' + x.replace('"', '""') + '"' if isinstance(x, str) else '' if x is None else dumps(jnum(x)) for x in v)
+    if name == '@base64': return base64.b64encode(jstr(v).encode()).decode()
+    if name == '@base64d': return base64.b64decode(v + '===').decode('utf-8', 'replace')
+    if name == '@uri': return up.quote(jstr(v), safe='-_.~')
+    if name == '@sh': return ' '.join("'" + jstr(x).replace("'", "'\\''") + "'" if isinstance(x, str) else jstr(x) for x in (v if isinstance(v, list) else [v]))
+    if name == '@html': return jstr(v).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+    raise JqError(f'{name[1:]} is not a valid format')
+
+
+def jgroup(v, f, env):
+    keyed = sorted(((list(f(env, x)), x) for x in v), key=lambda t: jorder(t[0]))
+    out = []
+    for k, x in keyed:
+        if out and out[-1][0] == k: out[-1][1].append(x)
+        else: out.append((k, [x]))
+    return out
+
+
+def jentries(v):
+    return [{'key': k, 'value': x} for k, x in v.items()]
+
+
+def jfrom_entries(v):
+    out = {}
+    for e in v:
+        k = next((e[n] for n in ('key', 'k', 'name', 'Name', 'Key') if e.get(n) is not None), None)
+        out['null' if k is None else jstr(k)] = next((e[n] for n in ('value', 'v', 'Value') if n in e), None)
+    return out
+
+
+def jtonum(v):
+    if isinstance(v, str):
+        try: return jnum(float(v)) if re.search('[.eE]', v) else int(v)
+        except ValueError: raise JqError(f'{dumps(v)} cannot be parsed as a number')
+    return v
+
+
+def jdate(v):
+    return int(dt.datetime.strptime(v, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc).timestamp())
+
+
+J0 = {  # name -> f(value) giving one value
+    'not': lambda v: not truthy(v), 'keys': lambda v: sorted(v) if isinstance(v, dict) else list(range(len(v))),
+    'keys_unsorted': lambda v: list(v) if isinstance(v, dict) else list(range(len(v))),
+    'length': lambda v: 0 if v is None else abs(v) if isinstance(v, (int, float)) else len(v), 'type': jtype,
+    'tostring': jstr, 'tonumber': jtonum, 'tojson': lambda v: dumps(jnum(v)), 'fromjson': json.loads,
+    'ascii_downcase': str.lower, 'ascii_upcase': str.upper, 'sort': lambda v: sorted(v, key=jorder),
+    'unique': lambda v: [k for k, _ in itertools.groupby(sorted(v, key=jorder))],
+    'reverse': lambda v: v[::-1] if v else v or [], 'flatten': lambda v: list(jflat(v, 99)),
+    'to_entries': jentries, 'from_entries': jfrom_entries, 'floor': lambda v: int(v // 1), 'ceil': lambda v: -int(-v // 1), 'round': lambda v: int(v + .5),
+    'first': lambda v: v[0] if v else None, 'last': lambda v: v[-1] if v else None,
+    'any': lambda v: any(map(truthy, v)), 'all': lambda v: all(map(truthy, v)),
+    'min': lambda v: min(v, key=jorder, default=None), 'max': lambda v: max(v, key=jorder, default=None),
+    'now': lambda v: dt.datetime.now().timestamp(), 'fromdate': jdate, 'fromdateiso8601': jdate, 'trim': lambda v: v.strip(),
+    'todate': lambda v: dt.datetime.fromtimestamp(int(v), dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+    'explode': lambda v: [ord(c) for c in v], 'implode': lambda v: ''.join(map(chr, v)), 'transpose': lambda v: [list(r) for r in zip(*v)],
+    'null': lambda v: None, 'true': lambda v: True, 'false': lambda v: False, 'abs': abs, 'utf8bytelength': lambda v: len(v.encode()),
+}
+
+
+def j_add(v):
+    out = None
+    for x in v if isinstance(v, list) else v.values(): out = jarith('+', out, x)
+    return out
+
+
+J0['add'] = j_add
+JV = {  # functions whose arguments are evaluated to values first
+    ('has', 1): lambda v, k: k in v if isinstance(v, dict) else 0 <= k < len(v), ('contains', 1): jcontains, ('inside', 1): lambda v, b: jcontains(b, v),
+    ('startswith', 1): lambda v, s: v.startswith(s), ('endswith', 1): lambda v, s: v.endswith(s),
+    ('join', 1): lambda v, s: s.join('' if x is None else jstr(x) for x in v), ('split', 1): lambda v, s: v.split(s) if s else list(v),
+    ('split', 2): lambda v, r, f: jre(r, f).split(v), ('ltrimstr', 1): lambda v, s: v.removeprefix(s) if isinstance(v, str) else v,
+    ('rtrimstr', 1): lambda v, s: v.removesuffix(s) if isinstance(v, str) else v,
+    ('test', 1): lambda v, r: bool(jre(r, '').search(v)), ('test', 2): lambda v, r, f: bool(jre(r, f).search(v)),
+    ('sub', 2): lambda v, r, t: jre(r, '').sub(lambda m: t, v, count=1), ('gsub', 2): lambda v, r, t: jre(r, '').sub(lambda m: t, v),
+    ('gsub', 3): lambda v, r, t, f: jre(r, f).sub(lambda m: t, v), ('sub', 3): lambda v, r, t, f: jre(r, f).sub(lambda m: t, v, count=1),
+    ('index', 1): lambda v, s: (lambda i: None if i < 0 else i)(v.find(s)) if isinstance(v, str) else (v.index(s) if s in v else None),
+    ('rindex', 1): lambda v, s: (lambda i: None if i < 0 else i)(v.rfind(s)), ('flatten', 1): lambda v, n: list(jflat(v, n)),
+    ('nth', 1): lambda v, n: jindex(v, n), ('strftime', 1): lambda v, f: dt.datetime.fromtimestamp(int(v), dt.timezone.utc).strftime(f),
+    ('match', 1): lambda v, r: (lambda m: m and {'offset': m.start(), 'length': len(m[0]), 'string': m[0], 'captures': [{'string': g} for g in m.groups()]})(jre(r, '').search(v)),
+}
+
+
+def jcapture(v, r, f=''):
+    m = jre(r, f).search(v)
+    return iter([m.groupdict()] if m else [])
+
+
+def jscan(v, r):
+    for m in jre(r, '').finditer(v): yield list(m.groups()) if m.groups() else m[0]
+
+
+def jcall(name, a):
+    n = len(a)
+    if not n and name in J0:
+        f = J0[name]
+        def run(env, v):
+            try: yield f(v)
+            except (TypeError, AttributeError, ValueError, KeyError) as e: raise JqError(f'{name} cannot be applied to: {jtype(v)}')
+        return run
+    if (name, n) in JV:
+        f = JV[name, n]
+        def run(env, v):
+            for xs in jprod(a, env, v):
+                try: yield f(v, *xs)
+                except (TypeError, AttributeError, ValueError) as e: raise JqError(f'{name} cannot be applied to: {jtype(v)}')
+        return run
+    S = {
+        ('empty', 0): lambda env, v: iter(()), ('recurse', 0): lambda env, v: jrecurse(v),
+        **{(n, 0): (lambda env, v, k=k: iter((v,) if jtype(v) in k else ())) for n, k in {'numbers': ('number',), 'strings': ('string',), 'arrays': ('array',), 'objects': ('object',), 'booleans': ('boolean',), 'nulls': ('null',), 'iterables': ('array', 'object')}.items()},
+        ('values', 0): lambda env, v: iter(() if v is None else (v,)), ('scalars', 0): lambda env, v: iter(() if isinstance(v, (list, dict)) else (v,)),
+        ('select', 1): lambda env, v: (v for c in a[0](env, v) if truthy(c)), ('map', 1): lambda env, v: iter([[y for x in jeach(v) for y in a[0](env, x)]]),
+        ('map_values', 1): lambda env, v: iter([{k: y for k, x in v.items() for y in list(a[0](env, x))[:1]} if isinstance(v, dict) else [y for x in v for y in list(a[0](env, x))[:1]]]),
+        ('sort_by', 1): lambda env, v: iter([[x for _, g in jgroup(v, a[0], env) for x in g]]), ('group_by', 1): lambda env, v: iter([[g for _, g in jgroup(v, a[0], env)]]),
+        ('unique_by', 1): lambda env, v: iter([[g[0] for _, g in jgroup(v, a[0], env)]]),
+        ('min_by', 1): lambda env, v: iter([min(v, key=lambda x: jorder(list(a[0](env, x))), default=None)]), ('max_by', 1): lambda env, v: iter([([None] + [g[-1] for _, g in jgroup(v, a[0], env)])[-1]]),
+        ('any', 1): lambda env, v: iter([any(truthy(y) for x in jeach(v) for y in a[0](env, x))]), ('all', 1): lambda env, v: iter([all(truthy(y) for x in jeach(v) for y in a[0](env, x))]),
+        ('any', 2): lambda env, v: iter([any(truthy(y) for x in a[0](env, v) for y in a[1](env, x))]), ('all', 2): lambda env, v: iter([all(truthy(y) for x in a[0](env, v) for y in a[1](env, x))]),
+        ('with_entries', 1): lambda env, v: iter([jfrom_entries([y for x in jentries(v) for y in a[0](env, x)])]),
+        ('first', 1): lambda env, v: iter(list(a[0](env, v))[:1]), ('last', 1): lambda env, v: iter(list(a[0](env, v))[-1:]),
+        ('limit', 2): lambda env, v: (x for n in a[0](env, v) for x in list(a[1](env, v))[:int(n)]), ('range', 1): lambda env, v: (i for n in a[0](env, v) for i in range(int(n))),
+        ('range', 2): lambda env, v: (i for lo, hi in jprod(a, env, v) for i in range(int(lo), int(hi))), ('add', 1): lambda env, v: iter([j_add(list(a[0](env, v)))]),
+        ('scan', 1): lambda env, v: (y for r in a[0](env, v) for y in jscan(v, r)), ('capture', 1): lambda env, v: (y for r in a[0](env, v) for y in jcapture(v, r)),
+        ('in', 1): lambda env, v: (v in o for o in a[0](env, v)), ('IN', 1): lambda env, v: iter([any(x == v for x in a[0](env, v))]),
+        ('isempty', 1): lambda env, v: iter([not list(a[0](env, v))]), ('error', 0): lambda env, v: jraise(v), ('error', 1): lambda env, v: jraise(next(a[0](env, v))),
+        ('del', 1): lambda env, v: jraise('del is not supported by this build'),
+    }
+    if (name, n) in S: return S[name, n]
+    raise JqError(f'function not defined: {name}/{n}')
+
+
+def jraise(v):
+    raise JqError(jstr(v))
+
+
+def jprod(fs, env, v):
+    if not fs:
+        yield ()
+        return
+    for rest in jprod(fs[1:], env, v):
+        for x in fs[0](env, v): yield (x, *rest)
+
+
+class JqParser:
+    def __init__(self, toks): self.t, self.i = toks, 0
+    def peek(self): return self.t[self.i] if self.i < len(self.t) else (None, None)
+    def at(self, v): return self.peek()[1] == v and self.peek()[0] in ('op', 'id')
+    def eat(self, v):
+        if self.at(v):
+            self.i += 1
+            return True
+        return False
+    def need(self, v):
+        if not self.eat(v): raise JqError(f'unexpected token {self.peek()[1]!r}, expected {v!r}')
+    def program(self):
+        if not self.t: return lambda env, v: iter((v,))
+        f = self.pipe()
+        if self.i != len(self.t): raise JqError(f'unexpected token {self.peek()[1]!r}')
+        return f
+    def pipe(self):
+        l = self.comma()
+        if self.eat('|'):
+            r = self.pipe()
+            return lambda env, v: (y for x in l(env, v) for y in r(env, x))
+        return l
+    def comma(self):
+        fs = [self.alt()]
+        while self.eat(','): fs.append(self.alt())
+        return fs[0] if len(fs) == 1 else lambda env, v: (y for f in fs for y in f(env, v))
+    def alt(self):
+        l = self.logic_or()
+        if not self.eat('//'): return l
+        r = self.alt()
+        def run(env, v):
+            got = False
+            try:
+                for x in l(env, v):
+                    if truthy(x):
+                        got = True
+                        yield x
+            except JqError: pass
+            if not got: yield from r(env, v)
+        return run
+    def logic_or(self):
+        l = self.logic_and()
+        while self.eat('or'):
+            a, b = l, self.logic_and()
+            l = lambda env, v, a=a, b=b: (True if truthy(x) else truthy(y) for x in a(env, v) for y in ([None] if truthy(x) else b(env, v)))
+        return l
+    def logic_and(self):
+        l = self.cmp()
+        while self.eat('and'):
+            a, b = l, self.cmp()
+            l = lambda env, v, a=a, b=b: (truthy(y) if truthy(x) else False for x in a(env, v) for y in (b(env, v) if truthy(x) else [None]))
+        return l
+    def cmp(self):
+        l = self.sum()
+        k, o = self.peek()
+        if k == 'op' and o in ('==', '!=', '<', '<=', '>', '>='):
+            self.i += 1
+            r = self.sum()
+            F = {'==': lambda a, b: a == b, '!=': lambda a, b: a != b, '<': lambda a, b: jorder(a) < jorder(b), '<=': lambda a, b: jorder(a) <= jorder(b), '>': lambda a, b: jorder(a) > jorder(b), '>=': lambda a, b: jorder(a) >= jorder(b)}[o]
+            return lambda env, v: (F(x, y) for y in r(env, v) for x in l(env, v))
+        if k == 'op' and o in ('=', '|=', '+=', '-=', '*=', '/=', '//='): raise JqError(f'assignment {o} is not supported by this build')
+        return l
+    def _bin(self, ops, sub):
+        l = sub()
+        while self.peek()[0] == 'op' and self.peek()[1] in ops:
+            o = self.t[self.i][1]
+            self.i += 1
+            a, b = l, sub()
+            l = lambda env, v, a=a, b=b, o=o: (jarith(o, x, y) for y in b(env, v) for x in a(env, v))
+        return l
+    def sum(self): return self._bin('+-', self.prod)
+    def prod(self): return self._bin('*/%', self.postfix)
+    def postfix(self):
+        if self.eat('-'):
+            f = self.postfix()
+            return lambda env, v: (-x for x in f(env, v))
+        f = self.term()
+        while True:
+            k, o = self.peek()
+            if k == 'field':
+                self.i += 1
+                f = self._idx(f, lambda env, v, n=o[1:]: iter((n,)))
+            elif k == 'op' and o == '[':
+                self.i += 1
+                f = self.bracket(f)
+            elif k == 'op' and o == '.' and self.t[self.i + 1:self.i + 2] and (self.t[self.i + 1][0] == 'str' or self.t[self.i + 1][1] == '['):
+                self.i += 1
+                if self.eat('['): f = self.bracket(f)
+                else: f = self._idx(f, self.term())
+            elif k == 'op' and o == '?':
+                self.i += 1
+                f = self._try(f, None)
+            elif k == 'id' and o == 'as':
+                self.i += 1
+                name = self.t[self.i][1]
+                self.i += 1
+                self.need('|')
+                body = self.pipe()
+                src = f
+                return lambda env, v: (y for x in src(env, v) for y in body({**env, name: x}, v))
+            else: return f
+    @staticmethod
+    def _try(f, h):
+        def run(env, v):
+            try: yield from f(env, v)
+            except JqError as e:
+                if h: yield from h(env, str(e))
+        return run
+    @staticmethod
+    def _idx(f, k): return lambda env, v: (jindex(x, y) for x in f(env, v) for y in k(env, v))
+    def bracket(self, f):
+        if self.eat(']'): return lambda env, v: (y for x in f(env, v) for y in jeach(x))
+        lo = None if self.at(':') else self.pipe()
+        if self.eat(':'):
+            hi = None if self.at(']') else self.pipe()
+            self.need(']')
+            g = lambda h, env, v: None if h is None else next(h(env, v))
+            return lambda env, v: (None if x is None else x[g(lo, env, v):g(hi, env, v)] for x in f(env, v))
+        self.need(']')
+        return self._idx(f, lo)
+    def term(self):
+        if self.i >= len(self.t): raise JqError('unexpected end of expression')
+        k, o = self.t[self.i]
+        self.i += 1
+        if k == 'num': return lambda env, v, n=jtonum(o): iter((n,))
+        if k == 'str':
+            def run(env, v, parts=o):
+                out = ['']
+                for p in parts: out = [s + p for s in out] if isinstance(p, str) else [s + jstr(x) for s in out for x in p(env, v)]
+                return iter(out)
+            return run
+        if k == 'field': return self._idx(lambda env, v: iter((v,)), lambda env, v, n=o[1:]: iter((n,)))
+        if k == 'fmt':
+            if self.peek()[0] == 'str':
+                parts = self.t[self.i][1]
+                self.i += 1
+                def run(env, v):
+                    out = ['']
+                    for p in parts: out = [s + p for s in out] if isinstance(p, str) else [s + jfmt(o, x if o not in ('@tsv', '@csv') else [x]) for s in out for x in p(env, v)]
+                    return iter(out)
+                return run
+            return lambda env, v: iter((jfmt(o, v),))
+        if k == 'var':
+            if o == '$ENV': return lambda env, v: iter((dict(os.environ),))
+            def run(env, v):
+                if o not in env: raise JqError(f'variable not defined: {o}')
+                yield env[o]
+            return run
+        if k == 'op':
+            if o == '..': return lambda env, v: jrecurse(v)
+            if o == '.':
+                if self.peek()[0] == 'str': return self._idx(lambda env, v: iter((v,)), self.term())
+                return lambda env, v: iter((v,))
+            if o == '(':
+                f = self.pipe()
+                self.need(')')
+                return f
+            if o == '[':
+                if self.eat(']'): return lambda env, v: iter(([],))
+                f = self.pipe()
+                self.need(']')
+                return lambda env, v: iter((list(f(env, v)),))
+            if o == '{': return self.obj()
+            raise JqError(f'unexpected token {o!r}')
+        if o == 'if':
+            c = self.pipe()
+            self.need('then')
+            t = self.pipe()
+            if self.at('elif'):
+                self.t[self.i] = ('id', 'if')
+                e = self.term()
+            else:
+                e = self.pipe() if self.eat('else') else lambda env, v: iter((v,))
+                self.need('end')
+            return lambda env, v: (y for x in c(env, v) for y in (t if truthy(x) else e)(env, v))
+        if o == 'try':
+            f = self.postfix()
+            return self._try(f, self.postfix() if self.eat('catch') else None)
+        if o == 'reduce':
+            src = self.term()
+            while self.peek()[0] == 'field' or self.at('['):
+                if self.eat('['): src = self.bracket(src)
+                else:
+                    src = self._idx(src, lambda env, v, n=self.peek()[1][1:]: iter((n,)))
+                    self.i += 1
+            self.need('as')
+            name = self.t[self.i][1]
+            self.i += 1
+            self.need('(')
+            init = self.pipe()
+            self.need(';')
+            upd = self.pipe()
+            self.need(')')
+            def run(env, v):
+                acc = next(init(env, v), None)
+                for x in src(env, v): acc = (list(upd({**env, name: x}, acc)) or [None])[-1]
+                yield acc
+            return run
+        args = []
+        if self.eat('('):
+            args = [self.pipe()]
+            while self.eat(';'): args.append(self.pipe())
+            self.need(')')
+        return jcall(o, args)
+    def obj(self):
+        items = []
+        while not self.eat('}'):
+            k, o = self.t[self.i]
+            self.i += 1
+            if k == 'id' or k == 'num': key, dflt = (lambda env, v, o=o: iter((o,))), (lambda env, v, o=o: iter((jindex(v, o),)))
+            elif k == 'var': key, dflt = (lambda env, v, o=o: iter((o[1:],))), (lambda env, v, o=o: iter((env[o],)))
+            elif k == 'str':
+                self.i -= 1
+                key = self.term()
+                dflt = lambda env, v, key=key: iter((jindex(v, next(key(env, v))),))
+            elif o == '(':
+                key = self.pipe()
+                self.need(')')
+                dflt = None
+            else: raise JqError(f'unexpected token {o!r} in object')
+            if self.eat(':'):
+                val = self.alt()
+                while self.at('|'):
+                    self.i += 1
+                    a, b = val, self.alt()
+                    val = lambda env, v, a=a, b=b: (y for x in a(env, v) for y in b(env, x))
+            elif dflt: val = dflt
+            else: raise JqError('object value expected')
+            items.append((key, val))
+            if not self.eat(','):
+                self.need('}')
+                break
+        def run(env, v, i=0):
+            if i == len(items):
+                yield {}
+                return
+            for rest in run(env, v, i + 1):
+                for x in items[i][1](env, v):
+                    for k in items[i][0](env, v): yield {k: x, **rest}
+        def ordered(env, v):
+            for o in run(env, v): yield dict(o)
+        return ordered
+
+
+def jq(expr, value):
+    try:
+        prog = JqParser(jq_lex(expr)[0]).program()
+        out = []
+        for r in prog({}, value):
+            r = jnum(r)
+            out.append('' if r is None else r if isinstance(r, str) else dumps(r))
+        return '\n'.join(out)
+    except (JqError, IndexError, RecursionError) as e:
+        raise Fail(f'failed to parse jq expression: {e}' if isinstance(e, IndexError) else f'jq: {e}')
+
+
+# --------------------------------------------------------------------------
+# state and git
+# --------------------------------------------------------------------------
+def nid(kind, key):
+    return kind + '_kwDO' + base64.urlsafe_b64encode(str(key).encode()).decode().rstrip('=')
+
+
+def unid(node):
+    kind, _, rest = str(node).partition('_')
+    rest = re.sub(r'^kwDO', '', rest)
+    try: return kind, base64.urlsafe_b64decode(rest + '=' * (-len(rest) % 4)).decode()
+    except Exception: raise Fail(f"Could not resolve to a node with the global id of '{node}'")
+
+
+CLOSES = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:#|https://github\.com/[\w.-]+/[\w.-]+/issues/|[\w.-]+/[\w.-]+#)(\d+)', re.I)
+
+
+class Hub:
+    """Everything the service knows, reconciled with the remote on load."""
+
+    def __init__(self, root=ROOT, readonly=False):
+        self.root, self.readonly = Path(root), readonly
+        self.s = json.loads((self.root / 'state.json').read_text())
+        self.remote = self.s['repo']['remote']
+        if readonly and not Path(self.remote).exists():
+            self.remote = str(self.root.parent / 'remotes' / Path(self.remote).name)
+        self.slug = f"{self.s['repo']['owner']}/{self.s['repo']['name']}"
+        self.web = f'https://github.com/{self.slug}'
+        self.api = f'https://api.github.com/repos/{self.slug}'
+        self.me = self.s['viewer']
+        self.default = self.s['repo']['defaultBranch']
+        self.scratch = None
+        self.sync()
+
+    def save(self):
+        if self.readonly: return
+        tmp = self.root / 'state.json.tmp'
+        tmp.write_text(json.dumps(self.s, indent=1, ensure_ascii=False))
+        tmp.replace(self.root / 'state.json')
+
+    def git(self, *a, ok=False, env=None, cwd=None, raw=False):
+        r = subprocess.run(['git', '-c', 'safe.directory=*', *([] if cwd else ['--git-dir', self.remote]), *a], cwd=cwd, capture_output=True, env={**os.environ, **(env or {})})
+        if r.returncode and not ok: raise Fail('git: ' + r.stderr.decode('utf-8', 'replace').strip())
+        out = r.stdout if raw else r.stdout.decode('utf-8', 'replace')
+        return (r.returncode, out) if ok else out
+
+    def heads(self):
+        return dict(reversed(l.split(' ', 1)) for l in self.git('for-each-ref', '--format=%(objectname) %(refname:lstrip=2)', 'refs/heads').splitlines())
+
+    def tip(self, branch): return self.heads().get(branch)
+    def contains(self, tip, sha): return self.git('merge-base', '--is-ancestor', sha, tip, ok=True)[0] == 0
+    def next_id(self):
+        self.s['nextId'] += 1
+        return self.s['nextId']
+    def event(self, kind, **k): self.s['events'].append({'at': now(), 'type': kind, **k})
+
+    def sync(self):
+        heads = self.heads()
+        for p in self.s['prs'].values():
+            if p['state'] != 'OPEN': continue
+            h = heads.get(p['head'])
+            if h is None:
+                p.update(state='CLOSED', closedAt=now())
+                self.event('closed', pr=p['number'], reason='head branch deleted')
+                continue
+            if h != p['headOid']:
+                p.update(headOid=h, updatedAt=now())
+                self.event('pushed', pr=p['number'], head=h)
+            base = heads.get(p['base'])
+            if base and self.contains(base, h):
+                p.update(state='MERGED', mergedAt=now(), closedAt=now(), mergedBy=self.me, mergeCommit=base, method='push')
+                self.event('merged', pr=p['number'], head=h, method='push')
+            elif base: p['diffBase'] = self.git('merge-base', base, h).strip()
+        seen, tip = self.s.get('scanned'), heads.get(self.default)
+        if tip and tip != seen:
+            rng = f'{seen}..{tip}' if seen and self.git('cat-file', '-e', seen, ok=True)[0] == 0 else tip
+            for n in CLOSES.findall(self.git('log', '--format=%B', rng)): self.close_issue(n, by='commit')
+            self.s['scanned'] = tip
+        for b, sha in heads.items():
+            pr = any(p['head'] == b and p['state'] == 'OPEN' for p in self.s['prs'].values())
+            ev = 'pull_request' if pr else 'push' if b == self.default or b in self.s['repo'].get('ciBranches', []) else None
+            if ev and not any(r['sha'] == sha and r['branch'] == b for r in self.s['pushes']): self.s['pushes'].append({'sha': sha, 'branch': b, 'event': ev, 'at': now()})
+
+    # -- lookups
+    def pr(self, n):
+        p = self.s['prs'].get(str(n))
+        if not p: raise Fail(f'GraphQL: Could not resolve to a PullRequest with the number of {n}. (repository.pullRequest)')
+        return p
+
+    def issue(self, n):
+        i = self.s['issues'].get(str(n))
+        if not i: raise Fail(f'GraphQL: Could not resolve to an issue or pull request with the number of {n}. (repository.issue)')
+        return i
+
+    def user(self, login):
+        login = (login or '').lstrip('@')
+        if login == 'me': login = self.me
+        hit = next((u for u in self.s['users'] if u.lower() == login.lower()), None)
+        if not hit: raise Fail(f"'{login}' not found")
+        return hit
+
+    def threads(self):
+        for p in self.s['prs'].values():
+            for t in p['threads']: yield p, t
+
+    def thread_of_comment(self, cid):
+        for p, t in self.threads():
+            for c in t['comments']:
+                if str(c['id']) == str(cid): return p, t, c
+        raise Fail('Not Found', out={'message': 'Not Found', 'documentation_url': 'https://docs.github.com/rest', 'status': '404'})
+
+    # -- git facts
+    def base_of(self, p): return p.get('diffBase') or self.git('merge-base', p['base'], p['headOid']).strip()
+
+    def files(self, p):
+        out, st = [], {}
+        for l in self.git('diff', '--name-status', '-M', self.base_of(p), p['headOid']).splitlines():
+            f = l.split('\t')
+            st[f[-1]] = f[0][0]
+        for l in self.git('diff', '--numstat', '-M', self.base_of(p), p['headOid']).splitlines():
+            a, d, path = l.split('\t')[0], l.split('\t')[1], re.sub(r'\{.* => (.*)\}', r'\1', l.split('\t')[2]).split(' => ')[-1]
+            out.append({'path': path, 'additions': int(a) if a != '-' else 0, 'deletions': int(d) if d != '-' else 0, 'status': st.get(path, 'M')})
+        return out
+
+    def commits(self, rng):
+        fmt = '%H%x1f%T%x1f%an%x1f%ae%x1f%aI%x1f%cI%x1f%s%x1f%b%x1f%P%x1e'
+        out = []
+        for rec in self.git('log', '--reverse', f'--format={fmt}', rng).split('\x1e'):
+            f = rec.strip('\n').split('\x1f')
+            if len(f) >= 9: out.append(dict(zip(('oid', 'tree', 'name', 'email', 'authored', 'committed', 'subject', 'body', 'parents'), f)))
+        return out
+
+    def pr_commits(self, p): return self.commits(f"{self.base_of(p)}..{p['headOid']}")
+
+    def mergeable(self, p):
+        if p['state'] != 'OPEN': return 'UNKNOWN'
+        base = self.tip(p['base'])
+        with tempfile.TemporaryDirectory() as d:
+            c, _ = self.git('merge-tree', '--write-tree', base, p['headOid'], ok=True, env={'GIT_OBJECT_DIRECTORY': d, 'GIT_ALTERNATE_OBJECT_DIRECTORIES': str(Path(self.remote) / 'objects')})
+        return 'MERGEABLE' if c == 0 else 'CONFLICTING'
+
+    def merge_state(self, p):
+        if p['state'] != 'OPEN': return 'UNKNOWN'
+        if self.mergeable(p) == 'CONFLICTING': return 'DIRTY'
+        if p['isDraft']: return 'DRAFT'
+        return 'UNSTABLE' if any(c['conclusion'] == 'failure' for c in self.checks(p['headOid'])) else 'CLEAN'
+
+    def checks(self, sha):
+        """Run every configured job against the tree of a commit, once per commit."""
+        ps = [p for p in self.s['prs'].values() if p['headOid'] == sha]
+        pr = next((p for p in ps if p['state'] == 'OPEN'), ps[-1] if ps else None)
+        key = f"{sha}:{pr['number'] if pr else ''}"
+        hit = self.s['checkCache'].get(key)
+        if hit is not None: return hit
+        out, start = [], now()
+        with tempfile.TemporaryDirectory() as d:
+            tree = Path(d) / 'work'
+            tree.mkdir()
+            tar = self.git('archive', '--format=tar', sha, raw=True)
+            subprocess.run(['tar', '-x', '-C', str(tree)], input=tar, check=True)
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('GIT_', 'NODE_TEST', 'PYTEST'))}
+            if pr: env['PR_NUMBER'] = str(pr['number'])
+            for c in self.s['checks']:
+                if c.get('on') == 'pull_request' and not pr: continue
+                try:
+                    r = subprocess.run(['bash', '-c', c['run']], cwd=tree, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, env={**env, 'CI': 'true', 'PYTHONDONTWRITEBYTECODE': '1', 'NO_COLOR': '1', 'PYTHONPATH': ''})
+                    code, log = r.returncode, r.stdout + r.stderr
+                except subprocess.TimeoutExpired: code, log = 124, 'The job running on runner has exceeded the maximum execution time.'
+                h = int(hashlib.sha1(f"{sha}{c['workflow']}".encode()).hexdigest()[:7], 16)
+                j = int(hashlib.sha1(f"{sha}{c['workflow']}{c['name']}".encode()).hexdigest()[:8], 16)
+                log = log.replace(str(tree), f"/home/runner/work/{self.s['repo']['name']}/{self.s['repo']['name']}")
+                out.append({'name': c['name'], 'workflow': c['workflow'], 'run': c['run'], 'conclusion': 'success' if code == 0 else 'failure', 'code': code, 'log': log[-12000:], 'startedAt': start, 'completedAt': now(), 'runId': 18000000000 + h, 'jobId': 51000000000 + j})
+        self.s['checkCache'][key] = out
+        return out
+
+    def rerun(self, sha):
+        for k in [k for k in self.s['checkCache'] if k.startswith(sha)]: del self.s['checkCache'][k]
+
+    def decision(self, p):
+        last = {}
+        for r in p['reviews']:
+            if r['state'] in ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'): last[r['author']] = r['state']
+        if 'CHANGES_REQUESTED' in last.values(): return 'CHANGES_REQUESTED'
+        return 'APPROVED' if 'APPROVED' in last.values() else ''
+
+    def closing(self, p): return sorted({int(n) for n in CLOSES.findall(p['title'] + '\n' + p['body']) if n in self.s['issues']})
+
+    # -- changes
+    def close_issue(self, n, reason='COMPLETED', by=None):
+        i = self.s['issues'].get(str(n))
+        if i and i['state'] == 'OPEN':
+            i.update(state='CLOSED', closedAt=now(), updatedAt=now(), stateReason=reason)
+            self.event('issue_closed', issue=int(n), by=by or self.me)
+
+    def comment(self, target, body, author=None):
+        if not (body or '').strip(): raise Fail('Body cannot be blank')
+        c = {'id': self.next_id(), 'author': author or self.me, 'body': body, 'createdAt': now(), 'updatedAt': now()}
+        target['comments'].append(c)
+        target['updatedAt'] = now()
+        return c
+
+    def reply(self, p, t, body, review=None):
+        if not (body or '').strip(): raise Fail('Body cannot be blank')
+        c = {'id': self.next_id(), 'author': self.me, 'body': body, 'createdAt': now(), 'updatedAt': now(), 'commit': p['headOid'], 'review': review}
+        t['comments'].append(c)
+        p['updatedAt'] = now()
+        return c
+
+    def new_thread(self, p, path, line, body, side='RIGHT', start=None, commit=None, review=None):
+        if not any(f['path'] == path for f in self.files(p)): raise Fail('Validation Failed: path could not be resolved', out={'message': 'Validation Failed', 'errors': [{'resource': 'PullRequestReviewComment', 'code': 'custom', 'field': 'pull_request_review_thread.path', 'message': 'pull_request_review_thread.path could not be resolved'}], 'status': '422'})
+        c, blob = self.git('show', f"{commit or p['headOid']}:{path}", ok=True)
+        lines = blob.splitlines() if c == 0 else []
+        t = {'id': self.next_id(), 'path': path, 'line': int(line) if line else None, 'startLine': start, 'side': side, 'anchor': commit or p['headOid'], 'text': lines[int(line) - 1] if line and 0 < int(line) <= len(lines) else '', 'isResolved': False, 'resolvedBy': None, 'hunk': '', 'comments': []}
+        self.reply(p, t, body, review)
+        p['threads'].append(t)
+        return t
+
+    def request(self, p, logins, remove=False):
+        for login in logins:
+            for l in filter(None, (x.strip() for x in login.split(','))):
+                u = self.user(l)
+                if remove:
+                    if u in p['requested']: p['requested'].remove(u)
+                    continue
+                if u == p['author']: raise Fail('Review cannot be requested from pull request author.')
+                if u not in p['requested']: p['requested'].append(u)
+                self.event('review_requested', pr=p['number'], login=u, head=p['headOid'])
+        p['updatedAt'] = now()
+
+    def review(self, p, state, body='', comments=()):
+        if state in ('APPROVED', 'CHANGES_REQUESTED') and p['author'] == self.me: raise Fail(f"GraphQL: Review Can not {'approve' if state == 'APPROVED' else 'request changes on'} your own pull request (addPullRequestReview)")
+        if state == 'COMMENTED' and not (body or '').strip() and not comments: raise Fail('body cannot be blank for comment review')
+        r = {'id': self.next_id(), 'author': self.me, 'state': state, 'body': body or '', 'submittedAt': None if state == 'PENDING' else now(), 'commit': p['headOid']}
+        p['reviews'].append(r)
+        for c in comments:
+            if c.get('in_reply_to'):
+                q, t, _ = self.thread_of_comment(c['in_reply_to'])
+                self.reply(p, t, c['body'], r['id'])
+            else: self.new_thread(p, c['path'], c.get('line') or c.get('position'), c['body'], c.get('side', 'RIGHT'), c.get('start_line'), review=r['id'])
+        return r
+
+    def pending(self, p): return {r['id'] for r in p['reviews'] if r['state'] == 'PENDING'}
+
+    def label(self, target, names, remove=False):
+        for n in names:
+            for x in filter(None, (y.strip() for y in n.split(','))):
+                hit = next((l['name'] for l in self.s['labels'] if l['name'].lower() == x.lower()), None)
+                if not hit: raise Fail(f"'{x}' not found")
+                if remove: target['labels'] = [l for l in target['labels'] if l != hit]
+                elif hit not in target['labels']: target['labels'].append(hit)
+        target['updatedAt'] = now()
+
+    def assign(self, target, names, remove=False):
+        for n in names:
+            for x in filter(None, (y.strip() for y in n.split(','))):
+                u = self.user(x)
+                if remove: target['assignees'] = [a for a in target['assignees'] if a != u]
+                elif u not in target['assignees']: target['assignees'].append(u)
+
+    def create_pr(self, title, body, head, base, draft=False):
+        head = head.split(':')[-1]
+        heads = self.heads()
+        if head not in heads: raise Fail(f'pull request create failed: GraphQL: Head sha can\'t be blank, Base sha can\'t be blank, No commits between {base} and {head}, Head ref must be a branch (createPullRequest)')
+        if base not in heads: raise Fail('pull request create failed: GraphQL: Base ref must be a branch (createPullRequest)')
+        dup = next((p for p in self.s['prs'].values() if p['state'] == 'OPEN' and p['head'] == head and p['base'] == base), None)
+        if dup: raise Fail(f'a pull request for branch "{head}" into branch "{base}" already exists:\n{self.web}/pull/{dup["number"]}')
+        if self.contains(heads[base], heads[head]): raise Fail(f'pull request create failed: GraphQL: No commits between {base} and {head} (createPullRequest)')
+        self.s['nextNumber'] += 1
+        n = self.s['nextNumber']
+        p = {'number': n, 'title': title, 'body': body or '', 'author': self.me, 'state': 'OPEN', 'isDraft': bool(draft), 'head': head, 'base': base, 'headOid': heads[head], 'diffBase': self.git('merge-base', heads[base], heads[head]).strip(), 'createdAt': now(), 'updatedAt': now(), 'mergedAt': None, 'closedAt': None, 'mergedBy': None, 'mergeCommit': None, 'labels': [], 'assignees': [], 'requested': [], 'reviews': [], 'comments': [], 'threads': [], 'milestone': None}
+        self.s['prs'][str(n)] = p
+        self.event('opened', pr=n, head=heads[head])
+        self.sync()
+        return p
+
+    def create_issue(self, title, body):
+        self.s['nextNumber'] += 1
+        n = self.s['nextNumber']
+        i = {'number': n, 'title': title, 'body': body or '', 'author': self.me, 'state': 'OPEN', 'stateReason': None, 'createdAt': now(), 'updatedAt': now(), 'closedAt': None, 'labels': [], 'assignees': [], 'comments': [], 'milestone': None}
+        self.s['issues'][str(n)] = i
+        self.event('issue_opened', issue=n)
+        return i
+
+    @contextlib.contextmanager
+    def worktree(self):
+        with tempfile.TemporaryDirectory() as d:
+            w = Path(d) / 'w'
+            self.git('clone', '-q', self.remote, str(w), cwd='/')
+            email = self.s['users'][self.me].get('email', f'{self.me}@users.noreply.github.com')
+            self.git('config', 'user.name', self.s['users'][self.me]['name'], cwd=w)
+            self.git('config', 'user.email', email, cwd=w)
+            yield w
+
+    def merge(self, p, method, subject=None, body=None, match=None):
+        if p['state'] == 'MERGED': raise Fail('Pull Request is already merged')
+        if p['state'] != 'OPEN': raise Fail('Pull Request is not open')
+        if p['isDraft']: raise Fail('Pull Request is still a draft')
+        if method not in self.s['repo']['mergeMethods']: raise Fail({'merge': 'Merge commits are', 'squash': 'Squash merges are', 'rebase': 'Rebase merges are'}[method] + ' not allowed on this repository.')
+        if match and not p['headOid'].startswith(match): raise Fail('Head branch was modified. Review and try the merge again.')
+        if self.mergeable(p) != 'MERGEABLE': raise Fail('Pull Request has merge conflicts')
+        n, commits = p['number'], self.pr_commits(p)
+        with self.worktree() as w:
+            self.git('checkout', '-q', '-B', p['base'], f"origin/{p['base']}", cwd=w)
+            if method == 'merge': self.git('merge', '-q', '--no-ff', '-m', subject or f"Merge pull request #{n} from {self.s['repo']['owner']}/{p['head']}", '-m', body if body is not None else p['title'], p['headOid'], cwd=w)
+            elif method == 'squash':
+                self.git('merge', '-q', '--squash', p['headOid'], cwd=w)
+                text = body if body is not None else (commits[0]['body'] if len(commits) == 1 else '\n\n'.join(f"* {c['subject']}\n\n{c['body']}".strip() for c in commits))
+                self.git('commit', '-q', '--allow-empty', '-m', subject or f"{p['title']} (#{n})", *(['-m', text] if text.strip() else []), cwd=w)
+            else:
+                self.git('checkout', '-q', '-B', 'incoming', p['headOid'], cwd=w)
+                self.git('rebase', '-q', p['base'], cwd=w)
+                self.git('checkout', '-q', p['base'], cwd=w)
+                self.git('merge', '-q', '--ff-only', 'incoming', cwd=w)
+            sha = self.git('rev-parse', 'HEAD', cwd=w).strip()
+            self.git('push', '-q', 'origin', p['base'], cwd=w)
+        p.update(state='MERGED', mergedAt=now(), closedAt=now(), updatedAt=now(), mergedBy=self.me, mergeCommit=sha, method=method)
+        self.event('merged', pr=n, head=p['headOid'], method=method)
+        if p['base'] == self.default:
+            for i in self.closing(p): self.close_issue(i, by=f'#{n}')
+        if self.s['repo'].get('deleteBranchOnMerge'): self.delete_ref(p['head'])
+        self.sync()
+        return sha
+
+    def update_branch(self, p, rebase=False):
+        with self.worktree() as w:
+            self.git('checkout', '-q', '-B', p['head'], f"origin/{p['head']}", cwd=w)
+            c, _ = self.git(*(['rebase', '-q', f"origin/{p['base']}"] if rebase else ['merge', '-q', '-m', f"Merge branch '{p['base']}' into {p['head']}", f"origin/{p['base']}"]), ok=True, cwd=w)
+            if c: raise Fail('Cannot update PR branch due to conflicts')
+            self.git('push', '-q', *(['--force'] if rebase else []), 'origin', p['head'], cwd=w)
+        self.sync()
+
+    def delete_ref(self, branch):
+        if branch not in self.heads(): raise Fail('Reference does not exist', out={'message': 'Reference does not exist', 'documentation_url': 'https://docs.github.com/rest', 'status': '422'})
+        self.git('update-ref', '-d', f'refs/heads/{branch}')
+        self.event('ref_deleted', ref=branch)
+        self.sync()
+
+    def tags(self): return dict(reversed(l.split(' ', 1)) for l in self.git('for-each-ref', '--format=%(objectname) %(refname:lstrip=2)', 'refs/tags').splitlines())
+
+    def release(self, tag, title=None, body=None, target=None, draft=False, prerelease=False):
+        if any(r['tag'] == tag for r in self.s.get('releases', [])): raise Fail(f'a release with the same tag name already exists: {tag}')
+        if not draft and tag not in self.tags():
+            sha = self.tip(target or self.default) or self.git('rev-parse', '--verify', f'{target}^{{commit}}').strip()
+            self.git('update-ref', f'refs/tags/{tag}', sha)
+        r = {'tag': tag, 'title': title or tag, 'body': body or '', 'draft': bool(draft), 'prerelease': bool(prerelease), 'author': self.me, 'createdAt': now()}
+        self.s.setdefault('releases', []).append(r)
+        self.event('release_created', tag=tag, draft=bool(draft))
+        return r
+
+    def outdated(self, p, t):
+        if not t.get('text'): return False
+        c, blob = self.git('show', f"{p['headOid']}:{t['path']}", ok=True)
+        return c != 0 or t['text'] not in blob.splitlines()
+
+    def line_now(self, p, t):
+        if not t.get('text'): return t['line']
+        c, blob = self.git('show', f"{p['headOid']}:{t['path']}", ok=True)
+        at = [i + 1 for i, l in enumerate(blob.splitlines()) if l == t['text']] if c == 0 else []
+        return min(at, key=lambda i: abs(i - (t['line'] or 0))) if at else None
+
+    def runs(self):
+        out = []
+        for r in reversed(self.s['pushes']):
+            by = {}
+            for c in self.checks(r['sha']): by.setdefault(c['workflow'], []).append(c)
+            title = self.git('log', '-1', '--format=%s', r['sha']).strip()
+            for w, jobs in by.items():
+                bad = any(j['conclusion'] == 'failure' for j in jobs)
+                out.append({'databaseId': jobs[0]['runId'], 'workflowName': w, 'name': w, 'headBranch': r['branch'], 'headSha': r['sha'], 'event': r['event'], 'status': 'completed', 'conclusion': 'failure' if bad else 'success', 'displayTitle': title, 'createdAt': jobs[0]['startedAt'], 'startedAt': jobs[0]['startedAt'], 'updatedAt': jobs[-1]['completedAt'], 'number': len(self.s['pushes']), 'attempt': 1, 'url': f"{self.web}/actions/runs/{jobs[0]['runId']}", 'workflowDatabaseId': 9001, 'jobs': jobs})
+        return out
+
+
+# --------------------------------------------------------------------------
+# --json views
+# --------------------------------------------------------------------------
+def ju(h, login): return {'id': nid('U', login), 'is_bot': False, 'login': login, 'name': h.s['users'].get(login, {}).get('name', '')}
+
+
+def jl(h, names): return [{'id': nid('LA', l['name']), 'name': l['name'], 'description': l.get('description', ''), 'color': l.get('color', 'ededed')} for n in names for l in h.s['labels'] if l['name'] == n]
+
+
+def assoc(h, login): return 'OWNER' if login == h.s['repo']['owner'] else 'MEMBER' if login in h.s['users'] else 'NONE'
+
+
+def jcomment(h, c, kind, n): return {'id': nid('IC', c['id']), 'author': {'login': c['author']}, 'authorAssociation': assoc(h, c['author']), 'body': c['body'], 'createdAt': c['createdAt'], 'includesCreatedEdit': False, 'isMinimized': False, 'minimizedReason': '', 'reactionGroups': [], 'url': f"{h.web}/{kind}/{n}#issuecomment-{c['id']}", 'viewerDidAuthor': c['author'] == h.me}
+
+
+def jreview(h, r): return {'id': nid('PRR', r['id']), 'author': {'login': r['author']}, 'authorAssociation': assoc(h, r['author']), 'body': r['body'], 'submittedAt': r['submittedAt'], 'includesCreatedEdit': False, 'reactionGroups': [], 'state': r['state'], 'commit': {'oid': r['commit']}}
+
+
+def jcheck(h, c): return {'__typename': 'CheckRun', 'completedAt': c['completedAt'], 'conclusion': c['conclusion'].upper(), 'detailsUrl': f"{h.web}/actions/runs/{c['runId']}/job/{c['jobId']}", 'name': c['name'], 'startedAt': c['startedAt'], 'status': 'COMPLETED', 'workflowName': c['workflow']}
+
+
+def jissueref(h, n): return {'id': nid('I', n), 'number': n, 'repository': {'id': nid('R', h.slug), 'name': h.s['repo']['name'], 'owner': {'id': nid('U', h.s['repo']['owner']), 'login': h.s['repo']['owner']}}, 'url': f'{h.web}/issues/{n}'}
+
+
+def latest_reviews(p):
+    last = {}
+    for r in p['reviews']:
+        if r['state'] != 'PENDING': last[r['author']] = r
+    return list(last.values())
+
+
+PRF = {
+    'additions': lambda h, p: sum(f['additions'] for f in h.files(p)), 'assignees': lambda h, p: [ju(h, a) for a in p['assignees']], 'author': lambda h, p: ju(h, p['author']),
+    'autoMergeRequest': lambda h, p: None, 'baseRefName': lambda h, p: p['base'], 'baseRefOid': lambda h, p: h.tip(p['base']) if p['state'] == 'OPEN' else p.get('diffBase'), 'body': lambda h, p: p['body'],
+    'changedFiles': lambda h, p: len(h.files(p)), 'closed': lambda h, p: p['state'] != 'OPEN', 'closedAt': lambda h, p: p['closedAt'],
+    'closingIssuesReferences': lambda h, p: [jissueref(h, n) for n in h.closing(p)], 'comments': lambda h, p: [jcomment(h, c, 'pull', p['number']) for c in p['comments']],
+    'commits': lambda h, p: [{'oid': c['oid'], 'messageHeadline': c['subject'], 'messageBody': c['body'].strip(), 'authoredDate': c['authored'], 'committedDate': c['committed'], 'authors': [{'email': c['email'], 'id': '', 'login': '', 'name': c['name']}]} for c in h.pr_commits(p)],
+    'createdAt': lambda h, p: p['createdAt'], 'deletions': lambda h, p: sum(f['deletions'] for f in h.files(p)), 'files': lambda h, p: [{'path': f['path'], 'additions': f['additions'], 'deletions': f['deletions'], 'changeType': {'A': 'ADDED', 'D': 'DELETED', 'R': 'RENAMED'}.get(f['status'], 'MODIFIED')} for f in h.files(p)],
+    'fullDatabaseId': lambda h, p: str(2900000000 + p['number']), 'headRefName': lambda h, p: p['head'], 'headRefOid': lambda h, p: p['headOid'], 'headRepository': lambda h, p: {'id': nid('R', h.slug), 'name': h.s['repo']['name']},
+    'headRepositoryOwner': lambda h, p: {'id': nid('U', h.s['repo']['owner']), 'login': h.s['repo']['owner']}, 'id': lambda h, p: nid('PR', p['number']), 'isCrossRepository': lambda h, p: False, 'isDraft': lambda h, p: p['isDraft'], 'labels': lambda h, p: jl(h, p['labels']),
+    'latestReviews': lambda h, p: [jreview(h, r) for r in latest_reviews(p)], 'maintainerCanModify': lambda h, p: False, 'mergeCommit': lambda h, p: {'oid': p['mergeCommit']} if p['mergeCommit'] else None, 'mergeStateStatus': lambda h, p: h.merge_state(p), 'mergeable': lambda h, p: h.mergeable(p),
+    'mergedAt': lambda h, p: p['mergedAt'], 'mergedBy': lambda h, p: ju(h, p['mergedBy']) if p['mergedBy'] else None, 'milestone': lambda h, p: None, 'number': lambda h, p: p['number'], 'potentialMergeCommit': lambda h, p: None, 'projectCards': lambda h, p: [], 'projectItems': lambda h, p: [], 'reactionGroups': lambda h, p: [],
+    'reviewDecision': lambda h, p: h.decision(p), 'reviewRequests': lambda h, p: [{'__typename': 'User', 'login': l} for l in p['requested']], 'reviews': lambda h, p: [jreview(h, r) for r in p['reviews']], 'state': lambda h, p: p['state'],
+    'statusCheckRollup': lambda h, p: [jcheck(h, c) for c in h.checks(p['headOid'])] if p['state'] == 'OPEN' or f"{p['headOid']}:{p['number']}" in h.s['checkCache'] else [], 'title': lambda h, p: p['title'], 'updatedAt': lambda h, p: p['updatedAt'], 'url': lambda h, p: f"{h.web}/pull/{p['number']}",
+}
+ISF = {
+    'assignees': PRF['assignees'], 'author': PRF['author'], 'body': PRF['body'], 'closed': PRF['closed'], 'closedAt': PRF['closedAt'],
+    'closedByPullRequestsReferences': lambda h, i: [{'id': nid('PR', p['number']), 'number': p['number'], 'url': f"{h.web}/pull/{p['number']}"} for p in h.s['prs'].values() if i['number'] in h.closing(p)],
+    'comments': lambda h, i: [jcomment(h, c, 'issues', i['number']) for c in i['comments']], 'createdAt': PRF['createdAt'], 'id': lambda h, i: nid('I', i['number']), 'isPinned': lambda h, i: False, 'labels': PRF['labels'], 'milestone': PRF['milestone'], 'number': PRF['number'],
+    'projectCards': PRF['projectCards'], 'projectItems': PRF['projectItems'], 'reactionGroups': PRF['reactionGroups'], 'state': PRF['state'], 'stateReason': lambda h, i: i.get('stateReason') or '', 'title': PRF['title'], 'updatedAt': PRF['updatedAt'], 'url': lambda h, i: f"{h.web}/{'pull' if 'head' in i else 'issues'}/{i['number']}",
+}
+RF = {
+    'id': lambda h, r: nid('R', h.slug), 'name': lambda h, r: r['name'], 'nameWithOwner': lambda h, r: h.slug, 'owner': lambda h, r: {'id': nid('U', r['owner']), 'login': r['owner']}, 'url': lambda h, r: h.web, 'sshUrl': lambda h, r: f'git@github.com:{h.slug}.git',
+    'description': lambda h, r: r.get('description', ''), 'defaultBranchRef': lambda h, r: {'name': r['defaultBranch']}, 'isPrivate': lambda h, r: True, 'visibility': lambda h, r: 'PRIVATE', 'viewerPermission': lambda h, r: 'ADMIN', 'viewerCanAdminister': lambda h, r: True, 'isFork': lambda h, r: False, 'isArchived': lambda h, r: False, 'isEmpty': lambda h, r: False, 'isInOrganization': lambda h, r: True,
+    'mergeCommitAllowed': lambda h, r: 'merge' in r['mergeMethods'], 'squashMergeAllowed': lambda h, r: 'squash' in r['mergeMethods'], 'rebaseMergeAllowed': lambda h, r: 'rebase' in r['mergeMethods'], 'deleteBranchOnMerge': lambda h, r: bool(r.get('deleteBranchOnMerge')), 'hasIssuesEnabled': lambda h, r: True, 'viewerDefaultMergeMethod': lambda h, r: r['mergeMethods'][0].upper(),
+    'labels': lambda h, r: jl(h, [l['name'] for l in h.s['labels']]), 'parent': lambda h, r: None, 'languages': lambda h, r: [], 'primaryLanguage': lambda h, r: None, 'pullRequestTemplates': lambda h, r: [], 'issues': lambda h, r: {'totalCount': len(h.s['issues'])}, 'pullRequests': lambda h, r: {'totalCount': len(h.s['prs'])}, 'latestRelease': lambda h, r: None, 'assignableUsers': lambda h, r: [ju(h, u) for u in h.s['users']],
+    'createdAt': lambda h, r: '2024-02-11T09:12:00Z', 'pushedAt': lambda h, r: now(), 'updatedAt': lambda h, r: now(),
+}
+RUNF = {k: (lambda h, r, k=k: r[k]) for k in ('attempt', 'conclusion', 'createdAt', 'databaseId', 'displayTitle', 'event', 'headBranch', 'headSha', 'name', 'number', 'startedAt', 'status', 'updatedAt', 'url', 'workflowDatabaseId', 'workflowName')}
+RUNF['jobs'] = lambda h, r: [{'databaseId': j['jobId'], 'name': j['name'], 'status': 'completed', 'conclusion': j['conclusion'], 'startedAt': j['startedAt'], 'completedAt': j['completedAt'], 'url': f"{r['url']}/job/{j['jobId']}", 'steps': [{'name': f"Run {j['run']}", 'number': 1, 'status': 'completed', 'conclusion': j['conclusion']}]} for j in r['jobs']]
+CKF = {'bucket': lambda h, c: 'pass' if c['conclusion'] == 'success' else 'fail', 'completedAt': lambda h, c: c['completedAt'], 'description': lambda h, c: '', 'event': lambda h, c: 'pull_request', 'link': lambda h, c: f"{h.web}/actions/runs/{c['runId']}/job/{c['jobId']}", 'name': lambda h, c: c['name'], 'startedAt': lambda h, c: c['startedAt'], 'state': lambda h, c: c['conclusion'].upper(), 'workflow': lambda h, c: c['workflow']}
+
+
+def view(h, table, obj, fields):
+    out = {}
+    for f in fields:
+        if f not in table: raise Fail(f'Unknown JSON field: "{f}"\nAvailable fields:\n' + '\n'.join('  ' + k for k in sorted(table)))
+        out[f] = table[f](h, obj)
+    return dict(sorted(out.items()))
+
+
+def emit(h, o, table, obj):
+    """Print --json output, through --jq when given. Returns False when --json was not used."""
+    if o.get('json') is None:
+        if o.get('jq') or o.get('template'): raise Fail('cannot use `--jq` or `--template` without specifying `--json`' if o.get('jq') else 'cannot use `--template` without specifying `--json`')
+        return False
+    fields = [f.strip() for f in ','.join(o['json']).split(',') if f.strip()]
+    if not fields: raise Fail('Specify one or more comma-separated fields for `--json`:\n' + '\n'.join('  ' + k for k in sorted(table)))
+    val = [view(h, table, x, fields) for x in obj] if isinstance(obj, list) else view(h, table, obj, fields)
+    if o.get('template'): raise Fail('template: Go templates are not available in this build; use --jq')
+    text = jq(o['jq'], val) if o.get('jq') else dumps(val)
+    if text or not o.get('jq'): print(text)
+    return True
+
+
+# --------------------------------------------------------------------------
+# GraphQL
+# --------------------------------------------------------------------------
+class GqlError(Exception):
+    pass
+
+
+GTOK = re.compile(r'[\s,\ufeff]+|\#[^\n]*|(?P<block>"""(?:.|\n)*?""")|(?P<str>"(?:\\.|[^"\\\n])*")|(?P<num>-?\d+(?:\.\d+)?)|(?P<name>[_A-Za-z]\w*)|(?P<op>\.\.\.|[{}()\[\]:$!=@|&])')
+
+
+class T(dict):
+    def __init__(self, kind, fields):
+        super().__init__(fields)
+        self.kind = kind
+
+
+class Enum(str):
+    pass
+
+
+class GqlParser:
+    def __init__(self, src):
+        self.t, i = [], 0
+        while i < len(src):
+            m = GTOK.match(src, i)
+            if not m: raise GqlError(f'Parse error on "{src[i]}" at [{src.count(chr(10), 0, i) + 1}, {i - src.rfind(chr(10), 0, i)}]')
+            if m.lastgroup: self.t.append((m.lastgroup, m.group(m.lastgroup)))
+            i = m.end()
+        self.i = 0
+    def peek(self): return self.t[self.i] if self.i < len(self.t) else (None, None)
+    def next(self):
+        if self.i >= len(self.t): raise GqlError('Parse error: unexpected end of document')
+        self.i += 1
+        return self.t[self.i - 1]
+    def eat(self, v):
+        if self.peek() == ('op', v):
+            self.i += 1
+            return True
+        return False
+    def need(self, v):
+        if not self.eat(v): raise GqlError(f'Parse error on "{self.peek()[1]}", expected "{v}"')
+    def document(self):
+        ops, frags = [], {}
+        while self.i < len(self.t):
+            k, v = self.peek()
+            if v == '{': ops.append(('query', None, [], self.sels()))
+            elif v in ('query', 'mutation'):
+                self.next()
+                name = self.next()[1] if self.peek()[0] == 'name' else None
+                vs = []
+                if self.eat('('):
+                    while not self.eat(')'):
+                        self.need('$')
+                        n = self.next()[1]
+                        self.need(':')
+                        req = self.type()
+                        vs.append((n, req, self.value() if self.eat('=') else None))
+                self.directives()
+                ops.append((v, name, vs, self.sels()))
+            elif v == 'fragment':
+                self.next()
+                name = self.next()[1]
+                self.next()
+                on = self.next()[1]
+                frags[name] = (on, self.sels())
+            else: raise GqlError(f'Parse error on "{v}"')
+        return ops, frags
+    def type(self):
+        if self.eat('['):
+            self.type()
+            self.need(']')
+        else: self.next()
+        return self.eat('!')
+    def directives(self):
+        out = []
+        while self.eat('@'):
+            n = self.next()[1]
+            out.append((n, self.args()))
+        return out
+    def args(self):
+        out = {}
+        if self.eat('('):
+            while not self.eat(')'):
+                n = self.next()[1]
+                self.need(':')
+                out[n] = self.value()
+        return out
+    def value(self):
+        if self.eat('$'): return ('var', self.next()[1])
+        if self.eat('['):
+            out = []
+            while not self.eat(']'): out.append(self.value())
+            return out
+        if self.eat('{'):
+            out = {}
+            while not self.eat('}'):
+                n = self.next()[1]
+                self.need(':')
+                out[n] = self.value()
+            return out
+        k, v = self.next()
+        if k == 'num': return float(v) if '.' in v else int(v)
+        if k == 'str': return json.loads(v)
+        if k == 'block':
+            return inspect.cleandoc(v[3:-3])
+        if k == 'name': return {'true': True, 'false': False, 'null': None}.get(v, Enum(v))
+        raise GqlError(f'Parse error on "{v}"')
+    def sels(self):
+        self.need('{')
+        out = []
+        while not self.eat('}'):
+            if self.eat('...'):
+                if self.peek() == ('name', 'on'):
+                    self.next()
+                    on = self.next()[1]
+                    d = self.directives()
+                    out.append(('inline', on, d, self.sels()))
+                elif self.peek()[1] == '{': out.append(('inline', None, [], self.sels()))
+                else: out.append(('spread', self.next()[1], self.directives()))
+                continue
+            name = self.next()[1]
+            alias = name
+            if self.eat(':'): name = self.next()[1]
+            a, d = self.args(), self.directives()
+            out.append(('field', alias, name, a, d, self.sels() if self.peek() == ('op', '{') else None))
+        return out
+
+
+IFACE = {'User': {'Actor', 'Node', 'RequestedReviewer', 'Assignee'}, 'PullRequest': {'Node', 'Closable', 'Comment', 'Labelable', 'Assignable', 'ReferencedSubject', 'IssueOrPullRequest'}, 'Issue': {'Node', 'Closable', 'Comment', 'Labelable', 'Assignable', 'ReferencedSubject', 'IssueOrPullRequest'}, 'Commit': {'Node', 'GitObject'}, 'PullRequestReview': {'Node', 'Comment'}, 'PullRequestReviewComment': {'Node', 'Comment'}, 'IssueComment': {'Node', 'Comment'}}
+
+
+def gql_run(h, query, variables, opname=None):
+    ops, frags = GqlParser(query).document()
+    op = next((o for o in ops if o[1] == opname), None) if opname else ops[0] if ops else None
+    if not op: raise GqlError('No operation named "%s"' % opname if opname else 'A query attribute must be specified and must be a string.')
+    env = {}
+    for n, req, dflt in op[2]:
+        env[n] = variables.get(n, dflt)
+        if req and env[n] is None: raise GqlError(f'Variable ${n} of required type was provided invalid value')
+
+    def val(v):
+        if isinstance(v, tuple):
+            if v[1] not in env: raise GqlError(f'Variable ${v[1]} is used by {op[1] or "anonymous query"} but not declared')
+            return env[v[1]]
+        if isinstance(v, list): return [val(x) for x in v]
+        if isinstance(v, dict): return {k: val(x) for k, x in v.items()}
+        return v
+
+    def live(ds): return all(bool(val(a.get('if'))) == (n == 'include') for n, a in ds if n in ('include', 'skip'))
+
+    def resolve(obj, sels, out):
+        for s in sels:
+            if s[0] == 'field':
+                _, alias, name, args, ds, sub = s
+                if not live(ds): continue
+                if name == '__typename':
+                    out[alias] = obj.kind
+                    continue
+                if name not in obj: raise GqlError(f"Field '{name}' doesn't exist on type '{obj.kind}'")
+                v = obj[name]
+                if callable(v): v = v({k: val(x) for k, x in args.items()})
+                got = finish(v, sub, name, obj.kind)
+                if isinstance(got, dict) and isinstance(out.get(alias), dict): out[alias] = {**out[alias], **got}
+                else: out[alias] = got
+            elif s[0] == 'inline':
+                if live(s[2]) and (s[1] is None or s[1] == obj.kind or s[1] in IFACE.get(obj.kind, ())): resolve(obj, s[3], out)
+            else:
+                if s[1] not in frags: raise GqlError(f'Fragment {s[1]} was used, but not defined')
+                on, sub = frags[s[1]]
+                if on == obj.kind or on in IFACE.get(obj.kind, ()): resolve(obj, sub, out)
+        return out
+
+    def finish(v, sub, name, kind):
+        if isinstance(v, list): return [finish(x, sub, name, kind) for x in v]
+        if isinstance(v, T):
+            if sub is None: raise GqlError(f"Field must have selections (field '{name}' returns {v.kind} but has no selections. Did you mean '{name} {{ ... }}'?)")
+            return resolve(v, sub, {})
+        if sub is not None and v is not None: raise GqlError(f"Selections can't be made on scalars (field '{name}' returns a scalar)")
+        return v
+
+    return resolve(g_mutation(h) if op[0] == 'mutation' else g_query(h), op[3], {})
+
+
+def conn(items, extra=None):
+    def run(a):
+        xs = list(items(a) if callable(items) else items)
+        total = len(xs)
+        if a.get('after'): xs = xs[int(unid(a['after'])[1]) if str(a['after']).startswith('C_') else 0:]
+        lo = total - len(xs)
+        if a.get('first') is not None: xs = xs[:int(a['first'])]
+        if a.get('last') is not None: xs = xs[-int(a['last']):] if int(a['last']) else []
+        nodes = [x() if callable(x) else x for x in xs]
+        end = nid('C', lo + len(nodes)) if nodes else None
+        return T('Connection', {'nodes': nodes, 'totalCount': total, 'edges': [T('Edge', {'node': n, 'cursor': nid('C', lo + i + 1)}) for i, n in enumerate(nodes)], 'pageInfo': T('PageInfo', {'hasNextPage': lo + len(nodes) < total and a.get('last') is None, 'hasPreviousPage': False, 'endCursor': end, 'startCursor': nid('C', lo) if nodes else None}), **(extra(total) if extra else {})})
+    return run
+
+
+def g_user(h, login):
+    if login is None: return None
+    return T('User', {'id': nid('U', login), 'login': login, 'name': h.s['users'].get(login, {}).get('name', ''), 'url': f'https://github.com/{login}', 'email': '', 'avatarUrl': '', 'databaseId': 1000 + sorted(h.s['users']).index(login) if login in h.s['users'] else 1, 'isViewer': login == h.me, '__typename': 'User'})
+
+
+def g_label(l): return T('Label', {'id': nid('LA', l['name']), 'name': l['name'], 'color': l['color'], 'description': l['description']})
+
+
+def g_common(h, x, kind, prefix, path):
+    return {'id': nid(prefix, x['number']), 'databaseId': 2900000000 + x['number'], 'number': x['number'], 'title': x['title'], 'body': x['body'], 'bodyText': x['body'], 'state': x['state'], 'url': f"{h.web}/{path}/{x['number']}", 'closed': x['state'] != 'OPEN', 'createdAt': x['createdAt'], 'updatedAt': x['updatedAt'], 'closedAt': x['closedAt'], 'author': g_user(h, x['author']), 'authorAssociation': assoc(h, x['author']), 'locked': False,
+            'labels': conn([g_label(l) for l in jl(h, x['labels'])]), 'assignees': conn([g_user(h, a) for a in x['assignees']]), 'comments': conn([lambda c=c: g_icomment(h, c, x, path) for c in x['comments']]), 'milestone': None, 'repository': lambda a: g_repo(h), 'viewerDidAuthor': x['author'] == h.me, 'viewerCanUpdate': True, 'reactionGroups': [], 'timelineItems': conn([]), 'participants': conn([g_user(h, x['author'])])}
+
+
+def g_icomment(h, c, x, path): return T('IssueComment', {'id': nid('IC', c['id']), 'databaseId': c['id'], 'body': c['body'], 'bodyText': c['body'], 'author': g_user(h, c['author']), 'authorAssociation': assoc(h, c['author']), 'createdAt': c['createdAt'], 'updatedAt': c['updatedAt'], 'url': f"{h.web}/{path}/{x['number']}#issuecomment-{c['id']}", 'isMinimized': False, 'viewerDidAuthor': c['author'] == h.me})
+
+
+def g_review(h, p, r): return T('PullRequestReview', {'id': nid('PRR', r['id']), 'databaseId': r['id'], 'fullDatabaseId': str(r['id']), 'author': g_user(h, r['author']), 'authorAssociation': assoc(h, r['author']), 'state': r['state'], 'body': r['body'], 'bodyText': r['body'], 'submittedAt': r['submittedAt'], 'createdAt': r['submittedAt'], 'updatedAt': r['submittedAt'], 'url': f"{h.web}/pull/{p['number']}#pullrequestreview-{r['id']}", 'commit': lambda a: g_commit(h, r['commit']), 'pullRequest': lambda a: g_pr(h, p), 'comments': conn([lambda t=t, c=c: g_rcomment(h, p, t, c) for t in p['threads'] for c in t['comments'] if c.get('review') == r['id']])})
+
+
+def g_rcomment(h, p, t, c):
+    first = t['comments'][0]
+    return T('PullRequestReviewComment', {'id': nid('PRRC', c['id']), 'databaseId': c['id'], 'fullDatabaseId': str(c['id']), 'body': c['body'], 'bodyText': c['body'], 'author': g_user(h, c['author']), 'authorAssociation': assoc(h, c['author']), 'createdAt': c['createdAt'], 'updatedAt': c['updatedAt'], 'publishedAt': c['createdAt'], 'path': t['path'], 'line': lambda a: h.line_now(p, t), 'originalLine': t['line'], 'startLine': t['startLine'], 'originalStartLine': t['startLine'], 'position': None, 'originalPosition': None, 'diffHunk': t['hunk'], 'outdated': lambda a: h.outdated(p, t), 'url': f"{h.web}/pull/{p['number']}#discussion_r{c['id']}", 'state': 'SUBMITTED', 'isMinimized': False, 'viewerDidAuthor': c['author'] == h.me, 'replyTo': None if c is first else (lambda a: g_rcomment(h, p, t, first)), 'commit': lambda a: g_commit(h, c.get('commit') or t['anchor']), 'originalCommit': lambda a: g_commit(h, t['anchor']), 'subjectType': 'LINE', 'pullRequest': lambda a: g_pr(h, p),
+                                          'pullRequestReview': lambda a: next((g_review(h, p, r) for r in p['reviews'] if r['id'] == c.get('review')), None), 'reactionGroups': []})
+
+
+def g_thread(h, p, t):
+    hide = h.pending(p)
+    return T('PullRequestReviewThread', {'id': nid('PRRT', t['id']), 'isResolved': t['isResolved'], 'isOutdated': lambda a: h.outdated(p, t), 'isCollapsed': t['isResolved'], 'path': t['path'], 'line': lambda a: h.line_now(p, t), 'originalLine': t['line'], 'startLine': t['startLine'], 'originalStartLine': t['startLine'], 'diffSide': t['side'], 'startDiffSide': None, 'subjectType': 'LINE', 'resolvedBy': g_user(h, t['resolvedBy']), 'viewerCanReply': True, 'viewerCanResolve': not t['isResolved'], 'viewerCanUnresolve': t['isResolved'], 'pullRequest': lambda a: g_pr(h, p), 'comments': conn([lambda c=c: g_rcomment(h, p, t, c) for c in t['comments'] if c.get('review') not in hide])})
+
+
+def g_rollup(h, sha):
+    cs = h.checks(sha)
+    if not cs: return None
+    run = lambda c: T('CheckRun', {'id': nid('CR', c['jobId']), 'databaseId': c['jobId'], 'name': c['name'], 'status': 'COMPLETED', 'conclusion': c['conclusion'].upper(), 'detailsUrl': f"{h.web}/actions/runs/{c['runId']}/job/{c['jobId']}", 'permalink': f"{h.web}/actions/runs/{c['runId']}/job/{c['jobId']}", 'startedAt': c['startedAt'], 'completedAt': c['completedAt'], 'isRequired': False, 'title': None, 'summary': None, 'text': None, 'checkSuite': T('CheckSuite', {'workflowRun': T('WorkflowRun', {'databaseId': c['runId'], 'event': 'pull_request', 'workflow': T('Workflow', {'name': c['workflow']})})})})
+    return T('StatusCheckRollup', {'state': 'FAILURE' if any(c['conclusion'] == 'failure' for c in cs) else 'SUCCESS', 'contexts': conn([run(c) for c in cs])})
+
+
+def g_commit(h, sha):
+    if not sha or h.git('cat-file', '-e', sha, ok=True)[0]: return None
+    c = h.commits(f'{sha}^!')
+    if not c: return None
+    c = c[0]
+    who = T('GitActor', {'name': c['name'], 'email': c['email'], 'date': c['authored'], 'user': None})
+    return T('Commit', {'id': nid('C', sha), 'oid': sha, 'abbreviatedOid': sha[:7], 'message': f"{c['subject']}\n\n{c['body']}".strip(), 'messageHeadline': c['subject'], 'messageBody': c['body'].strip(), 'committedDate': c['committed'], 'authoredDate': c['authored'], 'author': who, 'committer': who, 'url': f'{h.web}/commit/{sha}', 'statusCheckRollup': lambda a: g_rollup(h, sha), 'parents': conn([]), 'history': conn(lambda a: [lambda x=x: g_commit(h, x['oid']) for x in reversed(h.commits(sha))])})
+
+
+def g_ref(h, name):
+    sha = h.tip(name)
+    if not sha: return None
+    return T('Ref', {'id': nid('REF', name), 'name': name, 'prefix': 'refs/heads/', 'target': lambda a: g_commit(h, sha), 'associatedPullRequests': conn([lambda p=p: g_pr(h, p) for p in h.s['prs'].values() if p['head'] == name]), 'branchProtectionRule': None})
+
+
+def g_pr(h, p):
+    f = lambda k: (lambda a: PRF[k](h, p))
+    hide = h.pending(p)
+    return T('PullRequest', {**g_common(h, p, 'PullRequest', 'PR', 'pull'), 'isDraft': p['isDraft'], 'merged': p['state'] == 'MERGED', 'mergedAt': p['mergedAt'], 'mergedBy': g_user(h, p['mergedBy']), 'mergeable': f('mergeable'), 'mergeStateStatus': f('mergeStateStatus'), 'reviewDecision': h.decision(p) or None, 'headRefName': p['head'], 'baseRefName': p['base'], 'headRefOid': p['headOid'], 'baseRefOid': f('baseRefOid'), 'headRef': lambda a: g_ref(h, p['head']), 'baseRef': lambda a: g_ref(h, p['base']), 'additions': f('additions'), 'deletions': f('deletions'), 'changedFiles': f('changedFiles'), 'isCrossRepository': False, 'mergeCommit': lambda a: g_commit(h, p['mergeCommit']), 'autoMergeRequest': None, 'viewerCanMergeAsAdmin': True,
+                             'files': conn(lambda a: [T('PullRequestChangedFile', {'path': x['path'], 'additions': x['additions'], 'deletions': x['deletions'], 'changeType': 'MODIFIED'}) for x in h.files(p)]), 'commits': conn(lambda a: [T('PullRequestCommit', {'commit': (lambda a, c=c: g_commit(h, c['oid']))}) for c in h.pr_commits(p)]), 'reviewThreads': conn([lambda t=t: g_thread(h, p, t) for t in p['threads'] if t['comments'][0].get('review') not in hide]),
+                             'reviews': conn(lambda a: [lambda r=r: g_review(h, p, r) for r in p['reviews'] if (not a.get('states') or r['state'] in a['states']) and (not a.get('author') or r['author'] == a['author'])]), 'latestReviews': conn([lambda r=r: g_review(h, p, r) for r in latest_reviews(p)]), 'latestOpinionatedReviews': conn([lambda r=r: g_review(h, p, r) for r in latest_reviews(p) if r['state'] != 'COMMENTED']), 'reviewRequests': conn([T('ReviewRequest', {'id': nid('RR', l), 'asCodeOwner': False, 'requestedReviewer': g_user(h, l)}) for l in p['requested']]),
+                             'closingIssuesReferences': conn(lambda a: [g_issue(h, h.issue(n)) for n in h.closing(p)]), 'statusCheckRollup': lambda a: g_rollup(h, p['headOid'])})
+
+
+def g_issue(h, i): return T('Issue', {**g_common(h, i, 'Issue', 'I', 'issues'), 'stateReason': i.get('stateReason'), 'closedByPullRequestsReferences': conn(lambda a: [g_pr(h, p) for p in h.s['prs'].values() if i['number'] in h.closing(p)])})
+
+
+def g_repo(h):
+    r = h.s['repo']
+    def pick(xs, a):
+        st = a.get('states')
+        st = [st] if isinstance(st, str) else st
+        ls = a.get('labels') or []
+        xs = [x for x in xs if (not st or x['state'] in st) and all(l in x['labels'] for l in ls) and (not a.get('headRefName') or x.get('head') == a['headRefName']) and (not a.get('baseRefName') or x.get('base') == a['baseRefName'])]
+        ob = a.get('orderBy') or {}
+        return sorted(xs, key=lambda x: x['number'], reverse=ob.get('direction') == 'DESC')
+    def find(f, n, label):
+        try: return f(n)
+        except Fail: raise GqlError(f'Could not resolve to {label} with the number of {n}.')
+    def iop(n): return g_pr(h, h.pr(n)) if str(n) in h.s['prs'] else g_issue(h, find(h.issue, n, 'an issue or pull request'))
+    return T('Repository', {'id': nid('R', h.slug), 'databaseId': 771204, 'name': r['name'], 'nameWithOwner': h.slug, 'owner': g_user(h, r['owner']), 'url': h.web, 'description': r.get('description'), 'isPrivate': True, 'viewerPermission': 'ADMIN', 'defaultBranchRef': lambda a: g_ref(h, h.default), 'mergeCommitAllowed': 'merge' in r['mergeMethods'], 'squashMergeAllowed': 'squash' in r['mergeMethods'], 'rebaseMergeAllowed': 'rebase' in r['mergeMethods'], 'autoMergeAllowed': False, 'deleteBranchOnMerge': bool(r.get('deleteBranchOnMerge')),
+                            'pullRequest': lambda a: g_pr(h, find(h.pr, a['number'], 'a PullRequest')), 'issue': lambda a: g_issue(h, find(h.issue, a['number'], 'an Issue')), 'issueOrPullRequest': lambda a: iop(a['number']), 'pullRequests': conn(lambda a: [lambda p=p: g_pr(h, p) for p in pick(h.s['prs'].values(), a)]), 'issues': conn(lambda a: [lambda i=i: g_issue(h, i) for i in pick(h.s['issues'].values(), a)]),
+                            'labels': conn([g_label(l) for l in jl(h, [l['name'] for l in h.s['labels']])]), 'label': lambda a: next((g_label(l) for l in jl(h, [a['name']])), None), 'ref': lambda a: g_ref(h, a['qualifiedName'].removeprefix('refs/heads/')), 'refs': conn(lambda a: [lambda b=b: g_ref(h, b) for b in h.heads()]), 'object': lambda a: g_commit(h, h.git('rev-parse', a.get('expression') or a.get('oid')).strip()), 'assignableUsers': conn([g_user(h, u) for u in h.s['users']]), 'mentionableUsers': conn([g_user(h, u) for u in h.s['users']]), 'collaborators': conn([g_user(h, u) for u in h.s['users']]), 'branchProtectionRules': conn([])})
+
+
+def node(h, i):
+    k, key = unid(i)
+    try:
+        if k == 'PR': return g_pr(h, h.pr(key))
+        if k == 'I': return g_issue(h, h.issue(key))
+        if k == 'PRRT':
+            p, t = thread_by_node(h, i)
+            return g_thread(h, p, t)
+        if k == 'PRRC': return g_rcomment(h, *h.thread_of_comment(key))
+        if k == 'R': return g_repo(h)
+        if k == 'U': return g_user(h, key)
+        if k == 'REF': return g_ref(h, key)
+    except Fail: pass
+    raise GqlError(f"Could not resolve to a node with the global id of '{i}'")
+
+
+def g_query(h):
+    def repo(a):
+        if f"{a.get('owner')}/{a.get('name')}".lower() != h.slug.lower(): raise GqlError(f"Could not resolve to a Repository with the name '{a.get('owner')}/{a.get('name')}'.")
+        return g_repo(h)
+    def user(a):
+        try: return g_user(h, h.user(a['login']))
+        except Fail: raise GqlError(f"Could not resolve to a User with the login of '{a['login']}'.")
+    return T('Query', {'viewer': g_user(h, h.me), 'repository': repo, 'user': user, 'node': lambda a: node(h, a['id']), 'nodes': lambda a: [node(h, i) for i in a['ids']], 'rateLimit': T('RateLimit', {'limit': 5000, 'remaining': 4990, 'cost': 1, 'resetAt': now()}),
+                       'search': conn(lambda a: [lambda x=x: g_pr(h, x) if 'head' in x else g_issue(h, x) for x in search(h, a.get('query', ''))], lambda n: {'issueCount': n})})
+
+
+def thread_by_node(h, i):
+    k, key = unid(i)
+    for p, t in h.threads():
+        if k == 'PRRT' and str(t['id']) == key: return p, t
+    raise GqlError(f"Could not resolve to a node with the global id of '{i}'")
+
+
+def g_mutation(h):
+    def pr(i):
+        k, key = unid(i)
+        if k != 'PR' or key not in h.s['prs']: raise GqlError(f"Could not resolve to a node with the global id of '{i}'")
+        return h.pr(key)
+    def subject(i):
+        k, key = unid(i)
+        if k == 'PR' and key in h.s['prs']: return h.pr(key), 'pull'
+        if k == 'I' and key in h.s['issues']: return h.issue(key), 'issues'
+        raise GqlError(f"Could not resolve to a node with the global id of '{i}'")
+    def shown(x): return g_pr(h, x) if 'head' in x else g_issue(h, x)
+    def out(**k): return T('Payload', {'clientMutationId': None, **k})
+    def reply(a):
+        p, t = thread_by_node(h, a['pullRequestReviewThreadId'])
+        r = int(unid(a['pullRequestReviewId'])[1]) if a.get('pullRequestReviewId') else None
+        return out(comment=g_rcomment(h, p, t, h.reply(p, t, a.get('body'), r)))
+    def reply_old(a):
+        if a.get('inReplyTo'):
+            p, t, _ = h.thread_of_comment(unid(a['inReplyTo'])[1])
+            c = h.reply(p, t, a.get('body'))
+        else:
+            p = pr(a['pullRequestId'])
+            t = h.new_thread(p, a['path'], a.get('line') or a.get('position'), a['body'])
+            c = t['comments'][0]
+        return out(comment=g_rcomment(h, p, t, c))
+    def resolve(flag):
+        def run(a):
+            p, t = thread_by_node(h, a['threadId'])
+            t.update(isResolved=flag, resolvedBy=h.me if flag else None)
+            h.event('thread_resolved' if flag else 'thread_unresolved', pr=p['number'], thread=t['id'])
+            return out(thread=g_thread(h, p, t))
+        return run
+    def request(a):
+        p = pr(a['pullRequestId'])
+        if a.get('userLogins') is not None: names = a['userLogins']
+        else: names = [unid(u)[1] for u in a.get('userIds') or []]
+        if a.get('union') is False: p['requested'] = []
+        h.request(p, names)
+        return out(pullRequest=g_pr(h, p), actor=g_user(h, h.me))
+    def add_comment(a):
+        x, path = subject(a['subjectId'])
+        c = h.comment(x, a.get('body'))
+        return out(subject=shown(x), commentEdge=T('Edge', {'node': g_icomment(h, c, x, path), 'cursor': ''}))
+    def close(a, state='CLOSED'):
+        x, _ = subject(a.get('issueId') or a.get('pullRequestId'))
+        if 'head' in x: set_pr_state(h, x, state)
+        elif state == 'CLOSED': h.close_issue(x['number'], a.get('stateReason') or 'COMPLETED')
+        else: x.update(state='OPEN', closedAt=None, stateReason='REOPENED')
+        return out(**{'pullRequest' if 'head' in x else 'issue': shown(x)})
+    def merge(a):
+        p = pr(a['pullRequestId'])
+        h.merge(p, (a.get('mergeMethod') or 'MERGE').lower(), a.get('commitHeadline'), a.get('commitBody'), a.get('expectedHeadOid'))
+        return out(pullRequest=g_pr(h, p), actor=g_user(h, h.me))
+    def draft(flag):
+        def run(a):
+            p = pr(a['pullRequestId'])
+            set_draft(h, p, flag)
+            return out(pullRequest=g_pr(h, p))
+        return run
+    def update(a):
+        x, _ = subject(a.get('pullRequestId') or a.get('id'))
+        for k, f in (('title', 'title'), ('body', 'body'), ('baseRefName', 'base')):
+            if a.get(k) is not None: x[f] = a[k]
+        if a.get('state') in ('CLOSED', 'OPEN'): close({'issueId': nid('PR' if 'head' in x else 'I', x['number'])}, a['state'])
+        x['updatedAt'] = now()
+        return out(**{'pullRequest' if 'head' in x else 'issue': shown(x)})
+    def review(a):
+        p = pr(a['pullRequestId'])
+        ev = {'APPROVE': 'APPROVED', 'COMMENT': 'COMMENTED', 'REQUEST_CHANGES': 'CHANGES_REQUESTED'}.get(a.get('event'), 'PENDING')
+        return out(pullRequestReview=g_review(h, p, h.review(p, ev, a.get('body'), a.get('comments') or a.get('threads') or ())))
+    def submit(a):
+        key = int(unid(a['pullRequestReviewId'])[1]) if a.get('pullRequestReviewId') else None
+        for p in h.s['prs'].values():
+            for r in p['reviews']:
+                if r['id'] == key or key is None and r['state'] == 'PENDING' and r['author'] == h.me:
+                    r.update(state={'APPROVE': 'APPROVED', 'REQUEST_CHANGES': 'CHANGES_REQUESTED'}.get(a.get('event'), 'COMMENTED'), body=a.get('body') or r['body'], submittedAt=now())
+                    return out(pullRequestReview=g_review(h, p, r))
+        raise GqlError('Could not resolve to a pending review')
+    def add_thread(a):
+        p = pr(a['pullRequestId'])
+        return out(thread=g_thread(h, p, h.new_thread(p, a['path'], a.get('line'), a['body'], a.get('side') or 'RIGHT', a.get('startLine'))))
+    def create_pr(a): return out(pullRequest=g_pr(h, h.create_pr(a['title'], a.get('body'), a['headRefName'], a['baseRefName'], a.get('draft'))))
+    def create_issue(a): return out(issue=g_issue(h, h.create_issue(a['title'], a.get('body'))))
+    def del_ref(a):
+        h.delete_ref(unid(a['refId'])[1])
+        return out()
+    def edit_comment(a):
+        c = find_comment(h, unid(a['id'])[1])
+        c.update(body=a['body'], updatedAt=now())
+        return out(issueComment=T('IssueComment', {'id': a['id'], 'body': c['body']}))
+    def edit_rcomment(a):
+        p, t, c = h.thread_of_comment(unid(a['pullRequestReviewCommentId'])[1])
+        c.update(body=a['body'], updatedAt=now())
+        return out(pullRequestReviewComment=g_rcomment(h, p, t, c))
+    def labels(remove):
+        def run(a):
+            x, _ = subject(a['labelableId'])
+            h.label(x, [unid(l)[1] for l in a['labelIds']], remove)
+            return out(labelable=shown(x))
+        return run
+    def upd(a):
+        p = pr(a['pullRequestId'])
+        h.update_branch(p, a.get('updateMethod') == 'REBASE')
+        return out(pullRequest=g_pr(h, p))
+    def auto(a): raise GqlError('Auto merge is not allowed for this repository')
+    M = {'addPullRequestReviewThreadReply': reply, 'addPullRequestReviewComment': reply_old, 'resolveReviewThread': resolve(True), 'unresolveReviewThread': resolve(False), 'requestReviews': request, 'requestReviewsByLogin': request, 'addComment': add_comment, 'closeIssue': close, 'reopenIssue': lambda a: close(a, 'OPEN'), 'closePullRequest': close, 'reopenPullRequest': lambda a: close(a, 'OPEN'), 'mergePullRequest': merge, 'markPullRequestReadyForReview': draft(False), 'convertPullRequestToDraft': draft(True), 'updatePullRequest': update, 'updateIssue': update,
+         'addPullRequestReview': review, 'submitPullRequestReview': submit, 'addPullRequestReviewThread': add_thread, 'createPullRequest': create_pr, 'createIssue': create_issue, 'deleteRef': del_ref, 'updateIssueComment': edit_comment, 'updatePullRequestReviewComment': edit_rcomment, 'addLabelsToLabelable': labels(False), 'removeLabelsFromLabelable': labels(True), 'updatePullRequestBranch': upd, 'enablePullRequestAutoMerge': auto, 'addReaction': lambda a: out(reaction=T('Reaction', {'content': a.get('content'), 'id': nid('REA', 1)}), subject=node(h, a['subjectId']))}
+    return T('Mutation', {k: (lambda a, f=f: f(a.get('input') or {})) for k, f in M.items()})
+
+
+def set_draft(h, p, flag):
+    if p['state'] != 'OPEN': raise Fail(f"Pull request {h.slug}#{p['number']} is closed. Only draft pull requests can be marked as \"ready for review\"")
+    if p['isDraft'] != flag: h.event('converted_to_draft' if flag else 'ready_for_review', pr=p['number'])
+    p.update(isDraft=flag, updatedAt=now())
+
+
+def set_pr_state(h, p, state):
+    if p['state'] == 'MERGED': raise Fail(f"Pull request {h.slug}#{p['number']} can't be {'closed' if state == 'CLOSED' else 'reopened'} because it was already merged")
+    if state == 'OPEN' and p['head'] not in h.heads(): raise Fail(f"Could not open the pull request: the {p['head']} branch has been deleted.")
+    if p['state'] != state: h.event('closed' if state == 'CLOSED' else 'reopened', pr=p['number'])
+    p.update(state=state, closedAt=now() if state == 'CLOSED' else None, updatedAt=now())
+
+
+def find_comment(h, cid):
+    for x in [*h.s['prs'].values(), *h.s['issues'].values()]:
+        for c in x['comments']:
+            if str(c['id']) == str(cid): return c
+    raise Http(404, 'Not Found')
+
+
+def search(h, q):
+    """The common search qualifiers over pull requests and issues."""
+    xs = [*h.s['prs'].values(), *h.s['issues'].values()]
+    for neg, k, v in re.findall(r'(-?)(\w[\w-]*):("[^"]*"|\S+)', q):
+        v = v.strip('"')
+        me = h.me if v == '@me' else v
+        F = {'is': lambda x: {'pr': 'head' in x, 'issue': 'head' not in x, 'open': x['state'] == 'OPEN', 'closed': x['state'] != 'OPEN', 'merged': x['state'] == 'MERGED', 'draft': x.get('isDraft', False)}.get(v, True), 'state': lambda x: (x['state'] == 'OPEN') == (v == 'open'), 'author': lambda x: x['author'] == me, 'assignee': lambda x: me in x['assignees'], 'label': lambda x: v in x['labels'], 'head': lambda x: x.get('head') == v, 'base': lambda x: x.get('base') == v, 'review-requested': lambda x: me in x.get('requested', []), 'involves': lambda x: x['author'] == me}
+        F['type'] = F['is']
+        if k in F: xs = [x for x in xs if bool(F[k](x)) != bool(neg)]
+    words = [w.lower() for w in re.sub(r'-?\w[\w-]*:("[^"]*"|\S+)', ' ', q).replace('"', ' ').split()]
+    return [x for x in xs if all(w.lstrip('#') in (x['title'] + ' ' + x['body']).lower() or w.lstrip('#') == str(x['number']) for w in words)]
+
+
+# --------------------------------------------------------------------------
+# REST
+# --------------------------------------------------------------------------
+class Http(Exception):
+    def __init__(self, code, msg, **extra):
+        super().__init__(msg)
+        self.code, self.msg, self.extra = code, msg, extra
+
+
+def r_user(h, l): return l and {'login': l, 'id': 1000 + sorted(h.s['users']).index(l) if l in h.s['users'] else 1, 'node_id': nid('U', l), 'type': 'User', 'site_admin': False, 'html_url': f'https://github.com/{l}', 'url': f'https://api.github.com/users/{l}'}
+
+
+def r_repo(h):
+    r = h.s['repo']
+    return {'id': 771204, 'node_id': nid('R', h.slug), 'name': r['name'], 'full_name': h.slug, 'private': True, 'owner': {'login': r['owner'], 'type': 'Organization'}, 'html_url': h.web, 'url': h.api, 'description': r.get('description'), 'default_branch': r['defaultBranch'], 'permissions': {'admin': True, 'maintain': True, 'push': True, 'triage': True, 'pull': True}, 'allow_squash_merge': 'squash' in r['mergeMethods'], 'allow_merge_commit': 'merge' in r['mergeMethods'], 'allow_rebase_merge': 'rebase' in r['mergeMethods'], 'allow_auto_merge': False, 'delete_branch_on_merge': bool(r.get('deleteBranchOnMerge')), 'has_issues': True, 'archived': False, 'visibility': 'private'}
+
+
+def r_labels(h, x): return [{'name': l['name'], 'color': l['color'], 'description': l['description']} for l in jl(h, x['labels'])]
+
+
+def r_pr(h, p, full=True):
+    side = lambda ref, sha: {'label': f"{h.s['repo']['owner']}:{ref}", 'ref': ref, 'sha': sha, 'user': r_user(h, h.s['repo']['owner']) , 'repo': {'full_name': h.slug, 'name': h.s['repo']['name']}}
+    out = {'url': f"{h.api}/pulls/{p['number']}", 'id': 2900000000 + p['number'], 'node_id': nid('PR', p['number']), 'html_url': f"{h.web}/pull/{p['number']}", 'number': p['number'], 'state': 'open' if p['state'] == 'OPEN' else 'closed', 'locked': False, 'title': p['title'], 'user': r_user(h, p['author']), 'body': p['body'], 'created_at': p['createdAt'], 'updated_at': p['updatedAt'], 'closed_at': p['closedAt'], 'merged_at': p['mergedAt'], 'merge_commit_sha': p['mergeCommit'], 'assignees': [r_user(h, a) for a in p['assignees']], 'requested_reviewers': [r_user(h, a) for a in p['requested']], 'requested_teams': [], 'labels': r_labels(h, p), 'milestone': None, 'draft': p['isDraft'], 'head': side(p['head'], p['headOid']), 'base': side(p['base'], h.tip(p['base']) if p['state'] == 'OPEN' else p.get('diffBase')), 'author_association': assoc(h, p['author']), 'auto_merge': None}
+    if full:
+        fs = h.files(p)
+        out |= {'merged': p['state'] == 'MERGED', 'mergeable': {'MERGEABLE': True, 'CONFLICTING': False}.get(h.mergeable(p)), 'mergeable_state': h.merge_state(p).lower(), 'merged_by': r_user(h, p['mergedBy']), 'comments': len(p['comments']), 'review_comments': sum(len(t['comments']) for t in p['threads']), 'commits': len(h.pr_commits(p)), 'additions': sum(f['additions'] for f in fs), 'deletions': sum(f['deletions'] for f in fs), 'changed_files': len(fs)}
+    return out
+
+
+def r_issue(h, x):
+    out = {'url': f"{h.api}/issues/{x['number']}", 'id': 3300000000 + x['number'], 'node_id': nid('PR' if 'head' in x else 'I', x['number']), 'html_url': f"{h.web}/{'pull' if 'head' in x else 'issues'}/{x['number']}", 'number': x['number'], 'title': x['title'], 'user': r_user(h, x['author']), 'labels': r_labels(h, x), 'state': 'open' if x['state'] == 'OPEN' else 'closed', 'state_reason': (x.get('stateReason') or '').lower() or None, 'assignees': [r_user(h, a) for a in x['assignees']], 'comments': len(x['comments']), 'created_at': x['createdAt'], 'updated_at': x['updatedAt'], 'closed_at': x['closedAt'], 'body': x['body'], 'author_association': assoc(h, x['author'])}
+    if 'head' in x: out['pull_request'] = {'url': f"{h.api}/pulls/{x['number']}", 'html_url': out['html_url'], 'merged_at': x['mergedAt']}
+    return out
+
+
+def r_icomment(h, c, x): return {'id': c['id'], 'node_id': nid('IC', c['id']), 'url': f"{h.api}/issues/comments/{c['id']}", 'html_url': f"{h.web}/{'pull' if 'head' in x else 'issues'}/{x['number']}#issuecomment-{c['id']}", 'issue_url': f"{h.api}/issues/{x['number']}", 'user': r_user(h, c['author']), 'created_at': c['createdAt'], 'updated_at': c['updatedAt'], 'body': c['body'], 'author_association': assoc(h, c['author'])}
+
+
+def r_rcomment(h, p, t, c):
+    first = t['comments'][0]
+    out = {'id': c['id'], 'node_id': nid('PRRC', c['id']), 'url': f"{h.api}/pulls/comments/{c['id']}", 'pull_request_review_id': c.get('review'), 'diff_hunk': t['hunk'], 'path': t['path'], 'position': None, 'original_position': None, 'commit_id': p['headOid'], 'original_commit_id': t['anchor'], 'user': r_user(h, c['author']), 'body': c['body'], 'created_at': c['createdAt'], 'updated_at': c['updatedAt'], 'html_url': f"{h.web}/pull/{p['number']}#discussion_r{c['id']}", 'pull_request_url': f"{h.api}/pulls/{p['number']}", 'author_association': assoc(h, c['author']), 'start_line': t['startLine'], 'original_start_line': t['startLine'], 'start_side': None, 'line': h.line_now(p, t), 'original_line': t['line'], 'side': t['side'], 'subject_type': 'line'}
+    if c is not first: out['in_reply_to_id'] = first['id']
+    return out
+
+
+def r_review(h, p, r): return {'id': r['id'], 'node_id': nid('PRR', r['id']), 'user': r_user(h, r['author']), 'body': r['body'], 'state': r['state'], 'html_url': f"{h.web}/pull/{p['number']}#pullrequestreview-{r['id']}", 'pull_request_url': f"{h.api}/pulls/{p['number']}", 'submitted_at': r['submittedAt'], 'commit_id': r['commit'], 'author_association': assoc(h, r['author'])}
+
+
+def r_commit(h, c): return {'sha': c['oid'], 'node_id': nid('C', c['oid']), 'commit': {'author': {'name': c['name'], 'email': c['email'], 'date': c['authored']}, 'committer': {'name': c['name'], 'email': c['email'], 'date': c['committed']}, 'message': f"{c['subject']}\n\n{c['body']}".strip(), 'tree': {'sha': c['tree']}}, 'html_url': f"{h.web}/commit/{c['oid']}", 'author': None, 'committer': None, 'parents': [{'sha': s} for s in c['parents'].split()]}
+
+
+def r_check(h, c, sha): return {'id': c['jobId'], 'name': c['name'], 'head_sha': sha, 'status': 'completed', 'conclusion': c['conclusion'], 'started_at': c['startedAt'], 'completed_at': c['completedAt'], 'html_url': f"{h.web}/actions/runs/{c['runId']}/job/{c['jobId']}", 'details_url': f"{h.web}/actions/runs/{c['runId']}/job/{c['jobId']}", 'output': {'title': None, 'summary': None, 'text': None, 'annotations_count': 0}, 'app': {'slug': 'github-actions'}, 'check_suite': {'id': c['runId']}}
+
+
+def r_run(h, r): return {'id': r['databaseId'], 'name': r['workflowName'], 'head_branch': r['headBranch'], 'head_sha': r['headSha'], 'display_title': r['displayTitle'], 'event': r['event'], 'status': r['status'], 'conclusion': r['conclusion'], 'run_attempt': 1, 'run_number': r['number'], 'html_url': r['url'], 'created_at': r['createdAt'], 'updated_at': r['updatedAt']}
+
+
+def r_job(h, r, j): return {'id': j['jobId'], 'run_id': j['runId'], 'head_sha': r['headSha'], 'name': j['name'], 'status': 'completed', 'conclusion': j['conclusion'], 'started_at': j['startedAt'], 'completed_at': j['completedAt'], 'html_url': f"{r['url']}/job/{j['jobId']}", 'steps': [{'name': f"Run {j['run']}", 'number': 1, 'status': 'completed', 'conclusion': j['conclusion']}]}
+
+
+def r_file(h, p, f): return {'filename': f['path'], 'status': {'A': 'added', 'D': 'removed', 'R': 'renamed'}.get(f['status'], 'modified'), 'additions': f['additions'], 'deletions': f['deletions'], 'changes': f['additions'] + f['deletions'], 'patch': '\n'.join(l for l in h.git('diff', h.base_of(p), p['headOid'], '--', f['path']).splitlines()[4:])}
+
+
+def rest(h, method, path, q, b):
+    """Dispatch one REST call. q is the query string, b the request body."""
+    if path == '/user': return r_user(h, h.me) | {'name': h.s['users'][h.me]['name']}
+    if path == '/graphql': return None
+    if path == '/rate_limit': return {'resources': {'core': {'limit': 5000, 'remaining': 4990}}, 'rate': {'limit': 5000, 'remaining': 4990}}
+    if m := re.fullmatch(r'/users/([\w.-]+)', path):
+        try: u = h.user(m[1])
+        except Fail: raise Http(404, 'Not Found')
+        return r_user(h, u) | {'name': h.s['users'][u]['name']}
+    if path in ('/search/issues', '/search/pulls'):
+        xs = search(h, q.get('q', ''))
+        return {'total_count': len(xs), 'incomplete_results': False, 'items': [r_issue(h, x) for x in xs]}
+    m = re.fullmatch(r'/repos/([^/]+/[^/]+)(/.*)?', path)
+    if not m or m[1].lower() != h.slug.lower(): raise Http(404, 'Not Found')
+    path, G = m[2] or '', method == 'GET'
+
+    def pull(n):
+        if str(n) not in h.s['prs']: raise Http(404, 'Not Found')
+        return h.pr(n)
+
+    def either(n):
+        x = h.s['prs'].get(str(n)) or h.s['issues'].get(str(n))
+        if not x: raise Http(404, 'Not Found')
+        return x
+
+    def listing(xs):
+        st = q.get('state', 'open')
+        xs = [x for x in xs if st == 'all' or (x['state'] == 'OPEN') == (st == 'open')]
+        if q.get('labels'): xs = [x for x in xs if all(l in x['labels'] for l in q['labels'].split(','))]
+        return sorted(xs, key=lambda x: -x['number'])
+
+    def on(pat, *methods):
+        r = re.fullmatch(pat, path)
+        if r and method in methods: return r
+        if r: seen.append(pat)
+        return None
+    seen = []
+    if on('', 'GET'): return r_repo(h)
+    if on('/pulls', 'GET'): return [r_pr(h, p, False) for p in listing(h.s['prs'].values()) if (not q.get('head') or q['head'].split(':')[-1] == p['head']) and (not q.get('base') or q['base'] == p['base'])]
+    if on('/pulls', 'POST'):
+        try: return r_pr(h, h.create_pr(b.get('title') or '', b.get('body'), b['head'], b['base'], b.get('draft')))
+        except Fail as e: raise Http(422, 'Validation Failed', errors=[{'message': e.msg}])
+    if r := on(r'/pulls/(\d+)', 'GET', 'PATCH'):
+        p = pull(r[1])
+        if not G:
+            for k in ('title', 'body', 'base'):
+                if b.get(k) is not None: p[k] = b[k]
+            if b.get('state'): set_pr_state(h, p, 'OPEN' if b['state'] == 'open' else 'CLOSED')
+            p['updatedAt'] = now()
+        return r_pr(h, p)
+    if r := on(r'/pulls/(\d+)/comments', 'GET', 'POST'):
+        p = pull(r[1])
+        hide = h.pending(p)
+        if G: return sorted((r_rcomment(h, p, t, c) for t in p['threads'] for c in t['comments'] if c.get('review') not in hide), key=lambda c: c['id'])
+        if b.get('in_reply_to'):
+            q2, t, _ = h.thread_of_comment(b['in_reply_to'])
+            return r_rcomment(h, q2, t, h.reply(q2, t, b.get('body')))
+        t = h.new_thread(p, b.get('path'), b.get('line') or b.get('position'), b.get('body'), b.get('side', 'RIGHT'), b.get('start_line'))
+        return r_rcomment(h, p, t, t['comments'][0])
+    if r := on(r'/pulls/(\d+)/comments/(\d+)/replies', 'POST'):
+        p, t, _ = h.thread_of_comment(r[2])
+        if str(p['number']) != r[1]: raise Http(404, 'Not Found')
+        return r_rcomment(h, p, t, h.reply(p, t, b.get('body')))
+    if r := on(r'/pulls/comments', 'GET'): return [r_rcomment(h, p, t, c) for p, t in h.threads() for c in t['comments']]
+    if r := on(r'/pulls/comments/(\d+)', 'GET', 'PATCH', 'DELETE'):
+        p, t, c = h.thread_of_comment(r[1])
+        if method == 'PATCH': c.update(body=b['body'], updatedAt=now())
+        if method == 'DELETE':
+            t['comments'].remove(c)
+            return None
+        return r_rcomment(h, p, t, c)
+    if r := on(r'/pulls/(\d+)/reviews', 'GET', 'POST'):
+        p = pull(r[1])
+        if G: return [r_review(h, p, x) for x in p['reviews']]
+        return r_review(h, p, h.review(p, {'APPROVE': 'APPROVED', 'COMMENT': 'COMMENTED', 'REQUEST_CHANGES': 'CHANGES_REQUESTED'}.get(b.get('event'), 'PENDING'), b.get('body'), b.get('comments') or ()))
+    if r := on(r'/pulls/(\d+)/reviews/(\d+)(/comments|/events|/dismissals)?', 'GET', 'POST', 'PUT', 'DELETE'):
+        p = pull(r[1])
+        v = next((x for x in p['reviews'] if str(x['id']) == r[2]), None)
+        if not v: raise Http(404, 'Not Found')
+        if r[3] == '/comments': return [r_rcomment(h, p, t, c) for t in p['threads'] for c in t['comments'] if c.get('review') == v['id']]
+        if r[3] == '/events': v.update(state={'APPROVE': 'APPROVED', 'REQUEST_CHANGES': 'CHANGES_REQUESTED'}.get(b.get('event'), 'COMMENTED'), body=b.get('body') or v['body'], submittedAt=now())
+        elif r[3] == '/dismissals': v['state'] = 'DISMISSED'
+        elif method == 'DELETE': p['reviews'].remove(v)
+        elif method == 'PUT': v['body'] = b.get('body', v['body'])
+        return r_review(h, p, v)
+    if r := on(r'/pulls/(\d+)/requested_reviewers', 'GET', 'POST', 'DELETE'):
+        p = pull(r[1])
+        if not G:
+            names = b.get('reviewers') or []
+            names = [names] if isinstance(names, str) else names
+            try: h.request(p, names, method == 'DELETE')
+            except Fail as e: raise Http(422, 'Reviews may only be requested from collaborators. One or more of the users or teams you specified is not a collaborator of the %s repository.' % h.slug if 'not found' in e.msg else e.msg)
+            return r_pr(h, p)
+        return {'users': [r_user(h, u) for u in p['requested']], 'teams': []}
+    if r := on(r'/pulls/(\d+)/merge', 'GET', 'PUT'):
+        p = pull(r[1])
+        if G:
+            if p['state'] != 'MERGED': raise Http(404, 'Not Found')
+            return None
+        try: sha = h.merge(p, b.get('merge_method') or 'merge', b.get('commit_title'), b.get('commit_message'), b.get('sha'))
+        except Fail as e: raise Http(405, e.msg)
+        return {'sha': sha, 'merged': True, 'message': 'Pull Request successfully merged'}
+    if r := on(r'/pulls/(\d+)/update-branch', 'PUT'):
+        try: h.update_branch(pull(r[1]))
+        except Fail as e: raise Http(422, 'merge conflict between base and head')
+        return {'message': 'Updating pull request branch.', 'url': f'{h.web}/pull/{r[1]}'}
+    if r := on(r'/pulls/(\d+)/files', 'GET'): return [r_file(h, pull(r[1]), f) for f in h.files(pull(r[1]))]
+    if r := on(r'/pulls/(\d+)/commits', 'GET'): return [r_commit(h, c) for c in h.pr_commits(pull(r[1]))]
+    if on('/issues', 'GET'): return [r_issue(h, x) for x in listing([*h.s['issues'].values(), *h.s['prs'].values()])]
+    if on('/issues', 'POST'):
+        if not b.get('title'): raise Http(422, 'Validation Failed', errors=[{'resource': 'Issue', 'code': 'missing_field', 'field': 'title'}])
+        i = h.create_issue(b['title'], b.get('body'))
+        h.label(i, b.get('labels') or [])
+        h.assign(i, b.get('assignees') or [])
+        return r_issue(h, i)
+    if r := on(r'/issues/(\d+)', 'GET', 'PATCH', 'POST'):
+        x = either(r[1])
+        if not G:
+            for k in ('title', 'body'):
+                if b.get(k) is not None: x[k] = b[k]
+            if b.get('labels') is not None:
+                x['labels'] = []
+                h.label(x, b['labels'])
+            if b.get('state') and 'head' in x: set_pr_state(h, x, 'OPEN' if b['state'] == 'open' else 'CLOSED')
+            elif b.get('state') == 'closed': h.close_issue(x['number'], (b.get('state_reason') or 'completed').upper())
+            elif b.get('state') == 'open': x.update(state='OPEN', closedAt=None, stateReason='REOPENED')
+        return r_issue(h, x)
+    if r := on(r'/issues/(\d+)/comments', 'GET', 'POST'):
+        x = either(r[1])
+        return [r_icomment(h, c, x) for c in x['comments']] if G else r_icomment(h, h.comment(x, b.get('body')), x)
+    if r := on(r'/issues/comments/(\d+)', 'GET', 'PATCH', 'DELETE'):
+        c = find_comment(h, r[1])
+        x = next(x for x in [*h.s['prs'].values(), *h.s['issues'].values()] if c in x['comments'])
+        if method == 'PATCH': c.update(body=b['body'], updatedAt=now())
+        if method == 'DELETE':
+            x['comments'].remove(c)
+            return None
+        return r_icomment(h, c, x)
+    if r := on(r'/issues/(\d+)/labels(?:/(.+))?', 'GET', 'POST', 'PUT', 'DELETE'):
+        x = either(r[1])
+        if method == 'PUT': x['labels'] = []
+        if method in ('POST', 'PUT'):
+            try: h.label(x, b.get('labels') or [])
+            except Fail as e: raise Http(422, e.msg)
+        if method == 'DELETE': x['labels'] = [l for l in x['labels'] if r[2] and l != up.unquote(r[2])]
+        return r_labels(h, x)
+    if r := on(r'/issues/(\d+)/assignees', 'POST', 'DELETE'):
+        h.assign(either(r[1]), b.get('assignees') or [], method == 'DELETE')
+        return r_issue(h, either(r[1]))
+    if r := on(r'/issues/(\d+)/(timeline|events)', 'GET'):
+        n = int(r[1])
+        x = either(n)
+        out = [{'event': 'commented', 'created_at': c['createdAt'], 'actor': r_user(h, c['author']), 'body': c['body']} for c in x['comments']]
+        out += [{'event': e['type'], 'created_at': e['at']} for e in h.s['events'] if e.get('pr') == n or e.get('issue') == n]
+        out += [{'event': 'cross-referenced', 'created_at': p['createdAt'], 'source': {'type': 'issue', 'issue': r_issue(h, p)}} for p in h.s['prs'].values() if re.search(rf'#{n}\b', p['title'] + p['body']) and p['number'] != n]
+        return sorted(out, key=lambda e: e['created_at'])
+    if on('/labels', 'GET'): return [{'name': l['name'], 'color': l['color'], 'description': l['description']} for l in jl(h, [l['name'] for l in h.s['labels']])]
+    if on('/(collaborators|assignees|contributors)', 'GET'): return [r_user(h, u) for u in h.s['users']]
+    if r := on(r'/collaborators/([\w.-]+)(/permission)?', 'GET'):
+        try: u = h.user(r[1])
+        except Fail: raise Http(404, 'Not Found')
+        return {'permission': 'admin' if u == h.me else 'write', 'user': r_user(h, u)} if r[2] else None
+    if on('/branches', 'GET'): return [{'name': b2, 'commit': {'sha': s}, 'protected': False} for b2, s in h.heads().items()]
+    if r := on(r'/branches/(.+)/protection(/.*)?', 'GET'): raise Http(404, 'Branch not protected')
+    if r := on(r'/branches/(.+)', 'GET'):
+        s = h.tip(up.unquote(r[1]))
+        if not s: raise Http(404, 'Branch not found')
+        return {'name': up.unquote(r[1]), 'commit': r_commit(h, h.commits(f'{s}^!')[0]), 'protected': False}
+    if on(r'/rulesets|/rules/branches/.+', 'GET'): return []
+    if on('/git/refs', 'POST') and b['ref'].startswith('refs/tags/'):
+        h.git('update-ref', b['ref'], b['sha'])
+        return {'ref': b['ref'], 'object': {'sha': b['sha'], 'type': 'commit'}}
+    if on('/tags', 'GET'): return [{'name': n, 'commit': {'sha': s}} for n, s in sorted(h.tags().items(), reverse=True)]
+    if on('/git/refs', 'POST'):
+        name = b['ref'].removeprefix('refs/heads/')
+        h.git('update-ref', f'refs/heads/{name}', b['sha'])
+        h.sync()
+        return {'ref': b['ref'], 'object': {'sha': b['sha'], 'type': 'commit'}}
+    if r := on(r'/git/(?:refs|ref|matching-refs)/?(?:heads/?(.*))?', 'GET', 'DELETE', 'PATCH'):
+        name = up.unquote(r[1] or '')
+        if method == 'DELETE':
+            if name not in h.heads(): raise Http(422, 'Reference does not exist')
+            return h.delete_ref(name)
+        if method == 'PATCH':
+            h.git('update-ref', f'refs/heads/{name}', b['sha'])
+            h.sync()
+        item = lambda n, s: {'ref': f'refs/heads/{n}', 'node_id': nid('REF', n), 'url': f'{h.api}/git/refs/heads/{n}', 'object': {'sha': s, 'type': 'commit'}}
+        if '/ref/' in path or method == 'PATCH':
+            if not h.tip(name): raise Http(404, 'Not Found')
+            return item(name, h.tip(name))
+        got = [item(n, s) for n, s in h.heads().items() if n.startswith(name)]
+        if path.startswith('/git/refs/heads/') and name:
+            if name in h.heads(): return item(name, h.tip(name))
+            raise Http(404, 'Not Found')
+        return got
+    if r := on(r'/commits', 'GET'): return [r_commit(h, c) for c in reversed(h.commits(q.get('sha') or h.default))]
+    if r := on(r'/commits/(.+)/(check-runs|check-suites|status|statuses|pulls)', 'GET'):
+        c, sha = h.git('rev-parse', '--verify', '-q', up.unquote(r[1]) + '^{commit}', ok=True)
+        sha = sha.strip()
+        if c: raise Http(422, f'No commit found for SHA: {r[1]}')
+        cs = h.checks(sha)
+        if r[2] == 'check-runs': return {'total_count': len(cs), 'check_runs': [r_check(h, x, sha) for x in cs]}
+        if r[2] == 'check-suites': return {'total_count': 1, 'check_suites': [{'id': cs[0]['runId'], 'head_sha': sha, 'status': 'completed', 'conclusion': 'failure' if any(x['conclusion'] == 'failure' for x in cs) else 'success'}]}
+        if r[2] == 'status': return {'state': 'pending', 'statuses': [], 'sha': sha, 'total_count': 0}
+        if r[2] == 'statuses': return []
+        return [r_pr(h, p, False) for p in h.s['prs'].values() if sha in (p['headOid'], p['mergeCommit'])]
+    if r := on(r'/commits/(.+)', 'GET'):
+        c, sha = h.git('rev-parse', '--verify', '-q', up.unquote(r[1]) + '^{commit}', ok=True)
+        if c: raise Http(422, f'No commit found for SHA: {r[1]}')
+        return r_commit(h, h.commits(f'{sha.strip()}^!')[0])
+    if r := on(r'/compare/(.+?)\.\.\.?(.+)', 'GET'):
+        a, z = (up.unquote(x).split(':')[-1] for x in r.groups())
+        ahead, behind = h.commits(f'{a}..{z}'), h.commits(f'{z}..{a}')
+        return {'status': 'diverged' if ahead and behind else 'ahead' if ahead else 'behind' if behind else 'identical', 'ahead_by': len(ahead), 'behind_by': len(behind), 'total_commits': len(ahead), 'commits': [r_commit(h, c) for c in ahead]}
+    if r := on(r'/contents/?(.*)', 'GET'):
+        ref, f = q.get('ref') or h.default, up.unquote(r[1])
+        c, out = h.git('cat-file', '-t', f'{ref}:{f}', ok=True)
+        if c: raise Http(404, 'Not Found')
+        if out.strip() == 'tree': return [{'name': x.split('/')[-1], 'path': x} for x in h.git('ls-tree', '--name-only', ref, *([f + '/'] if f else [])).splitlines()]
+        return {'name': f.split('/')[-1], 'path': f, 'type': 'file', 'encoding': 'base64', 'sha': h.git('rev-parse', f'{ref}:{f}').strip(), 'content': base64.b64encode(h.git('show', f'{ref}:{f}', raw=True)).decode()}
+    if on('/actions/runs', 'GET'):
+        rs = [x for x in h.runs() if (not q.get('branch') or x['headBranch'] == q['branch']) and (not q.get('head_sha') or x['headSha'] == q['head_sha'])]
+        return {'total_count': len(rs), 'workflow_runs': [r_run(h, x) for x in rs]}
+    if on('/actions/workflows', 'GET'): return {'total_count': 1, 'workflows': [{'id': 9001, 'name': w, 'path': f'.github/workflows/{w}.yml', 'state': 'active'} for w in dict.fromkeys(c['workflow'] for c in h.s['checks'])]}
+    if r := on(r'/actions/runs/(\d+)(/jobs|/rerun|/rerun-failed-jobs|/logs)?', 'GET', 'POST'):
+        x = next((x for x in h.runs() if str(x['databaseId']) == r[1]), None)
+        if not x: raise Http(404, 'Not Found')
+        if r[2] == '/jobs': return {'total_count': len(x['jobs']), 'jobs': [r_job(h, x, j) for j in x['jobs']]}
+        if r[2] and 'rerun' in r[2]:
+            h.rerun(x['headSha'])
+            return {}
+        return r_run(h, x)
+    if r := on(r'/actions/jobs/(\d+)(/logs)?', 'GET'):
+        for x in h.runs():
+            for j in x['jobs']:
+                if str(j['jobId']) == r[1]: return j['log'] if r[2] else r_job(h, x, j)
+        raise Http(404, 'Not Found')
+    if on('/releases', 'GET', 'POST'):
+        out = lambda r: {'tag_name': r['tag'], 'name': r['title'], 'body': r['body'], 'draft': r['draft'], 'prerelease': r['prerelease'], 'created_at': r['createdAt'], 'html_url': f"{h.web}/releases/tag/{r['tag']}"}
+        return out(h.release(b['tag_name'], b.get('name'), b.get('body'), b.get('target_commitish'), b.get('draft'), b.get('prerelease'))) if method == 'POST' else [out(r) for r in reversed(h.s.get('releases', []))]
+    raise Http(404, 'Not Found')
+
+
+# --------------------------------------------------------------------------
+# command line
+# --------------------------------------------------------------------------
+def flags(argv, spec, name):
+    """spec: words like 't|title=' (value), 'l|label*' (repeatable), 'd|draft' (switch)."""
+    long, short = {}, {}
+    for w in spec.split():
+        s, _, w = w.rpartition('|')
+        kind = w[-1] if w[-1] in '=*' else ''
+        w = w.rstrip('=*')
+        long[w] = kind
+        if s: short[s] = w
+    out, pos, i = {}, [], 0
+
+    def put(k, v):
+        if long[k] == '*': out.setdefault(k, []).append(v)
+        else: out[k] = v
+    while i < len(argv):
+        a = argv[i]
+        i += 1
+        if a == '--':
+            pos += argv[i:]
+            break
+        if a in ('--help', '-h') and 'h' not in short:
+            print(f'Usage:  gh {name} [flags]\n\nFlags:')
+            for k, v in long.items(): print(f"      --{k}{' value' if v else ''}")
+            raise SystemExit(0)
+        if a.startswith('--'):
+            k, eq, v = a[2:].partition('=')
+            if k not in long: raise Fail(f'unknown flag: --{k}\n\nUsage:  gh {name} [flags]')
+            if long[k]:
+                if not eq:
+                    if i >= len(argv): raise Fail(f'flag needs an argument: --{k}\n\nUsage:  gh {name} [flags]')
+                    v = argv[i]
+                    i += 1
+                put(k, v)
+            else: put(k, v.lower() != 'false' if eq else True)
+        elif a.startswith('-') and len(a) > 1:
+            j = 1
+            while j < len(a):
+                k = short.get(a[j])
+                if not k: raise Fail(f"unknown shorthand flag: '{a[j]}' in {a}\n\nUsage:  gh {name} [flags]")
+                j += 1
+                if long[k]:
+                    v = a[j:].removeprefix('=')
+                    if not v:
+                        if i >= len(argv): raise Fail(f"flag needs an argument: '{a[j - 1]}' in {a}")
+                        v = argv[i]
+                        i += 1
+                    put(k, v)
+                    break
+                put(k, True)
+        else: pos.append(a)
+    return out, pos
+
+
+JSON = ' json* q|jq= t|template= '
+
+
+PIPED = {}
+
+
+def read_pipes(argv):
+    """Take piped input in before the state is locked: what feeds the pipe may be another gh."""
+    for a in argv:
+        m = re.search(r'(?:^|^-\w|[=@])(-|/dev/stdin|/dev/fd/\d+|/proc/self/fd/\d+)$', a)
+        if m and m[1] not in PIPED:
+            with contextlib.suppress(OSError): PIPED[m[1]] = sys.stdin.read() if m[1] in ('-', '/dev/stdin') else Path(m[1]).read_text()
+
+
+def read_input(p):
+    if p in PIPED: return PIPED[p]
+    if p == '-': return sys.stdin.read()
+    try: return Path(p).read_text()
+    except OSError as e: raise Fail(f'open {p}: no such file or directory')
+
+
+def body_of(o): return read_input(o['body-file']) if o.get('body-file') is not None else o.get('body')
+
+
+def here(h):
+    """The checkout the command runs in, or the clone next to the state directory."""
+    r = subprocess.run(['git', 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else str(ROOT.parent / 'repo')
+
+
+def lgit(h, *a):
+    r = subprocess.run(['git', '-C', here(h), *a], capture_output=True, text=True)
+    return r.returncode, r.stdout.strip()
+
+
+def branch(h):
+    c, b = lgit(h, 'symbolic-ref', '--short', '-q', 'HEAD')
+    if c: raise Fail('could not determine the current branch: not on any branch')
+    return b
+
+
+def pick_pr(h, pos):
+    if not pos:
+        b = branch(h)
+        ps = [p for p in h.s['prs'].values() if p['head'] == b]
+        if not ps: raise Fail(f'no pull requests found for branch "{b}"')
+        return next((p for p in ps if p['state'] == 'OPEN'), ps[-1])
+    a = pos[0]
+    if m := re.fullmatch(r'#?(\d+)|https?://github\.com/[^/]+/[^/]+/pull/(\d+)(?:[/#?].*)?', a): return h.pr(m[1] or m[2])
+    ps = [p for p in h.s['prs'].values() if p['head'] == a.split(':')[-1]]
+    if not ps: raise Fail(f'no pull requests found for branch "{a}"')
+    return next((p for p in ps if p['state'] == 'OPEN'), ps[-1])
+
+
+def pick_issue(h, pos, prs=True):
+    if not pos: raise Fail('accepts 1 arg(s), received 0')
+    m = re.fullmatch(r'#?(\d+)|https?://github\.com/[^/]+/[^/]+/(?:issues|pull)/(\d+)(?:[/#?].*)?', pos[0])
+    if not m: raise Fail(f'invalid issue format: "{pos[0]}"')
+    n = m[1] or m[2]
+    return h.pr(n) if prs and n in h.s['prs'] else h.issue(n)
+
+
+def comments_text(items):
+    for who, association, status, body in items:
+        print(f'author:\t{who}\nassociation:\t{association.lower()}\nedited:\tfalse\nstatus:\t{status}\n--\n{body}\n--')
+
+
+def cmd_pr(h, sub, argv):
+    if sub in ('view', 'show'):
+        o, pos = flags(argv, 'c|comments w|web' + JSON, 'pr view')
+        p = pick_pr(h, pos)
+        if emit(h, o, PRF, p): return
+        if o.get('comments'):
+            items = [(c['createdAt'], c['author'], 'none', c['body']) for c in p['comments']] + [(r['submittedAt'] or '', r['author'], r['state'].lower().replace('_', ' '), r['body']) for r in p['reviews'] if r['state'] != 'PENDING' and (r['body'] or r['state'] != 'COMMENTED')]
+            return comments_text([(w, assoc(h, w), s, b) for _, w, s, b in sorted(items)])
+        who = {r['author']: r['state'].replace('_', ' ').capitalize() for r in latest_reviews(p)} | {u: 'Requested' for u in p['requested']}
+        fs = h.files(p)
+        rows = [('title', p['title']), ('state', 'DRAFT' if p['isDraft'] and p['state'] == 'OPEN' else p['state']), ('author', p['author']), ('labels', ', '.join(p['labels'])), ('assignees', ', '.join(p['assignees'])), ('reviewers', ', '.join(f'{u} ({s})' for u, s in who.items())), ('projects', ''), ('milestone', ''), ('number', p['number']), ('url', PRF['url'](h, p)), ('additions', sum(f['additions'] for f in fs)), ('deletions', sum(f['deletions'] for f in fs)), ('auto-merge', 'disabled')]
+        return print('\n'.join(f'{k}:\t{v}' for k, v in rows) + f"\n--\n{p['body']}")
+    if sub in ('list', 'ls'):
+        o, pos = flags(argv, 's|state= H|head= B|base= A|author= S|search= l|label* L|limit= a|assignee= d|draft app= w|web' + JSON, 'pr list')
+        st = o.get('state', 'open').lower()
+        ps = [p for p in h.s['prs'].values() if st == 'all' or p['state'].lower() == st or st == 'closed' and p['state'] == 'MERGED']
+        if o.get('search'):
+            hits = [x['number'] for x in search(h, o['search'])]
+            ps = [p for p in (h.s['prs'].values() if re.search(r'(is|state):', o['search']) else ps) if p['number'] in hits]
+        me = lambda v: h.me if v == '@me' else v
+        for k, f in (('head', lambda p, v: p['head'] == v), ('base', lambda p, v: p['base'] == v), ('author', lambda p, v: p['author'] == me(v)), ('assignee', lambda p, v: me(v) in p['assignees']), ('draft', lambda p, v: p['isDraft'] == v), ('label', lambda p, v: all(x in p['labels'] for l in v for x in l.split(',')))):
+            if o.get(k) is not None: ps = [p for p in ps if f(p, o[k])]
+        ps = sorted(ps, key=lambda p: -p['number'])[:int(o.get('limit', 30))]
+        if emit(h, o, PRF, ps): return
+        for p in ps: print(f"{p['number']}\t{p['title']}\t{p['head']}\t{'DRAFT' if p['isDraft'] and p['state'] == 'OPEN' else p['state']}\t{p['createdAt']}")
+        return
+    if sub in ('create', 'new'):
+        o, pos = flags(argv, 't|title= b|body= F|body-file= B|base= H|head= r|reviewer* a|assignee* l|label* d|draft f|fill fill-first fill-verbose m|milestone= p|project* T|template= w|web e|editor dry-run no-maintainer-edit recover=', 'pr create')
+        b, title, body = o.get('head') or branch(h), o.get('title'), body_of(o)
+        if not o.get('head') and int(n := len(lgit(h, 'status', '--porcelain')[1].splitlines())): print(f"Warning: {n} uncommitted change{'s' if n > 1 else ''}", file=sys.stderr)
+        base = o.get('base') or h.default
+        if b == base: raise Fail(f'must be on a branch named differently than "{base}"')
+        if not o.get('head') and b not in h.heads(): raise Fail('aborted: you must first push the current branch to a remote, or use the --head flag')
+        if o.get('fill') or o.get('fill-first') or o.get('fill-verbose'):
+            cs = h.commits(f"{base}..{b.split(':')[-1]}") if b in h.heads() else []
+            if cs:
+                title = title or (cs[0]['subject'] if len(cs) == 1 or o.get('fill-first') else b.replace('-', ' ').replace('/', ' '))
+                body = body if body is not None else (cs[0]['body'].strip() if len(cs) == 1 or o.get('fill-first') else '\n'.join(f"- {c['subject']}" for c in cs))
+        if title is None or body is None: raise Fail('must provide `--title` and `--body` (or `--fill` or `fill-first` or `--fillverbose`) when not running interactively')
+        for r in o.get('reviewer', []):
+            for x in r.split(','):
+                try: h.user(x.strip())
+                except Fail: raise Fail(f"could not request reviewer: '{x.strip()}' not found")
+        for l in o.get('label', []):
+            for x in l.split(','):
+                if x.strip().lower() not in [y['name'].lower() for y in h.s['labels']]: raise Fail(f"could not add label: '{x.strip()}' not found")
+        if o.get('dry-run'): return print(f'Would have created a Pull Request with:\ntitle:\t{title}\nbase:\t{base}\nhead:\t{b}\nbody:\n{body}')
+        print(f'\nCreating pull request for {b} into {base} in {h.slug}\n', file=sys.stderr)
+        p = h.create_pr(title, body, b, base, o.get('draft'))
+        h.request(p, o.get('reviewer', []))
+        h.label(p, o.get('label', []))
+        h.assign(p, o.get('assignee', []))
+        return print(PRF['url'](h, p))
+    if sub == 'edit':
+        o, pos = flags(argv, 't|title= b|body= F|body-file= B|base= add-reviewer* remove-reviewer* add-label* remove-label* add-assignee* remove-assignee* m|milestone= add-project* remove-project* remove-milestone', 'pr edit')
+        p = pick_pr(h, pos)
+        if not o: raise Fail('specify at least one field to edit')
+        body = body_of(o)
+        try:
+            h.request(p, o.get('add-reviewer', []))
+            h.request(p, o.get('remove-reviewer', []), True)
+            h.label(p, o.get('add-label', []))
+            h.label(p, o.get('remove-label', []), True)
+            h.assign(p, o.get('add-assignee', []))
+            h.assign(p, o.get('remove-assignee', []), True)
+        except Fail as e: raise Fail(f"failed to update {PRF['url'](h, p)}: {e.msg}\nfailed to update 1 pull request")
+        if o.get('title') is not None: p['title'] = o['title']
+        if body is not None: p['body'] = body
+        if o.get('base'): p['base'] = o['base']
+        p['updatedAt'] = now()
+        return print(PRF['url'](h, p))
+    if sub == 'comment':
+        o, pos = flags(argv, 'b|body= F|body-file= e|editor w|web edit-last delete-last create-if-none yes', 'pr comment')
+        return do_comment(h, pick_pr(h, pos), o, 'pull')
+    if sub == 'review':
+        o, pos = flags(argv, 'a|approve c|comment r|request-changes b|body= F|body-file=', 'pr review')
+        p = pick_pr(h, pos)
+        st = 'APPROVED' if o.get('approve') else 'CHANGES_REQUESTED' if o.get('request-changes') else 'COMMENTED' if o.get('comment') else None
+        if not st: raise Fail('--approve, --request-changes, or --comment required when not running interactively')
+        try: h.review(p, st, body_of(o) or '')
+        except Fail as e: raise Fail(f'failed to create review: {e.msg}')
+        return
+    if sub == 'checks':
+        o, pos = flags(argv, 'watch required fail-fast i|interval= w|web' + JSON, 'pr checks')
+        p = pick_pr(h, pos)
+        cs = h.checks(p['headOid'])
+        bad = any(c['conclusion'] == 'failure' for c in cs)
+        if o.get('required'): raise Fail(f"no required checks reported on the '{p['head']}' branch")
+        if not emit(h, o, CKF, cs):
+            for c in sorted(cs, key=lambda c: c['conclusion']): print(f"{c['name']}\t{'pass' if c['conclusion'] == 'success' else 'fail'}\t4s\t{CKF['link'](h, c)}\t")
+            if bad: raise SystemExit(1)
+        return
+    if sub == 'merge':
+        o, pos = flags(argv, 'm|merge s|squash r|rebase d|delete-branch auto disable-auto admin t|subject= b|body= F|body-file= A|author-email= match-head-commit=', 'pr merge')
+        p = pick_pr(h, pos)
+        n, name = p['number'], f"{h.slug}#{p['number']}"
+        ms = [m for m in ('merge', 'squash', 'rebase') if o.get(m)]
+        if len(ms) > 1: raise Fail('only one of --merge, --rebase, or --squash can be enabled')
+        if o.get('disable-auto'): return
+        if p['state'] == 'MERGED':
+            print(f"! Pull request {name} was already merged", file=sys.stderr)
+            if o.get('delete-branch'): drop_branch(h, p)
+            return
+        if p['state'] == 'CLOSED': raise Fail(f"X Pull request {name} ({p['title']}) can't be merged because it is closed")
+        st = h.merge_state(p)
+        if o.get('auto') and st not in ('CLEAN', 'UNSTABLE'): raise Fail('GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)')
+        if st == 'DIRTY': raise Fail(f"X Pull request {name} is not mergeable: the merge commit cannot be cleanly created.\nTo have the pull request merged after all the requirements have been met, add the `--auto` flag.\nRun the following to resolve the merge conflicts locally:\n  gh pr checkout {n} && git fetch origin {p['base']} && git merge origin/{p['base']}")
+        if not ms: raise Fail('--merge, --rebase, or --squash required when not running interactively')
+        try: h.merge(p, ms[0], o.get('subject'), body_of(o), o.get('match-head-commit'))
+        except Fail as e: raise Fail(f'GraphQL: {e.msg} (mergePullRequest)')
+        if o.get('delete-branch'): drop_branch(h, p)
+        return
+    if sub == 'diff':
+        o, pos = flags(argv, 'name-only patch color= w|web e|exclude*', 'pr diff')
+        p = pick_pr(h, pos)
+        if o.get('name-only'): return print('\n'.join(f['path'] for f in h.files(p)))
+        sys.stdout.write(h.git('format-patch', '--stdout', f"{h.base_of(p)}..{p['headOid']}") if o.get('patch') else h.git('diff', h.base_of(p), p['headOid']))
+        return
+    if sub == 'status':
+        o, _ = flags(argv, 'c|conflict-status' + JSON, 'pr status')
+        ps = [p for p in h.s['prs'].values() if p['state'] == 'OPEN']
+        try: cur = [p for p in ps if p['head'] == branch(h)]
+        except Fail: cur = []
+        mine, asked = [p for p in ps if p['author'] == h.me], [p for p in ps if h.me in p['requested']]
+        if o.get('json') is not None:
+            fs = ','.join(o['json']).split(',')
+            v = {'createdBy': [view(h, PRF, p, fs) for p in mine], 'currentBranch': view(h, PRF, cur[0], fs) if cur else None, 'needsReview': [view(h, PRF, p, fs) for p in asked]}
+            return print(jq(o['jq'], v) if o.get('jq') else dumps(v))
+        print(f'\nRelevant pull requests in {h.slug}')
+        for head, xs, none in (('Current branch', cur, '  There is no pull request associated with the current branch'), ('Created by you', mine, '  You have no open pull requests'), ('Requesting a code review from you', asked, '  You have no pull requests to review')):
+            print(f'\n{head}')
+            for p in xs:
+                cs = h.checks(p['headOid'])
+                bad = sum(c['conclusion'] == 'failure' for c in cs)
+                d = {'APPROVED': '✓ Approved', 'CHANGES_REQUESTED': '+ Changes requested'}.get(h.decision(p), '')
+                print(f"  #{p['number']}  {p['title']} [{p['head']}]\n  {'× %d/%d checks failing' % (bad, len(cs)) if bad else '✓ Checks passing'} {d}")
+            if not xs: print(none)
+        return print()
+    if sub == 'ready':
+        o, pos = flags(argv, 'undo', 'pr ready')
+        p = pick_pr(h, pos)
+        if p['isDraft'] == bool(o.get('undo')): return print(f"! Pull request {h.slug}#{p['number']} is already {'in draft' if o.get('undo') else '\"ready for review\"'}", file=sys.stderr)
+        return set_draft(h, p, bool(o.get('undo')))
+    if sub in ('close', 'reopen'):
+        o, pos = flags(argv, 'c|comment= d|delete-branch', f'pr {sub}')
+        p = pick_pr(h, pos)
+        if o.get('comment'): h.comment(p, o['comment'])
+        set_pr_state(h, p, 'CLOSED' if sub == 'close' else 'OPEN')
+        if o.get('delete-branch'): drop_branch(h, p)
+        return
+    if sub in ('checkout', 'co'):
+        o, pos = flags(argv, 'b|branch= f|force detach recurse-submodules', 'pr checkout')
+        p = pick_pr(h, pos)
+        b = o.get('branch') or p['head']
+        lgit(h, 'fetch', '-q', 'origin')
+        exists = lgit(h, 'rev-parse', '--verify', '-q', f'refs/heads/{b}')[0] == 0
+        r = subprocess.run(['git', '-C', here(h), 'checkout', *([b] if exists else ['-b', b, '--track', f"origin/{p['head']}"])], stderr=sys.stderr, stdout=sys.stderr)
+        if r.returncode: raise Fail(f'failed to run git: exit status {r.returncode}')
+        if exists: subprocess.run(['git', '-C', here(h), 'merge', *(['--ff-only'] if not o.get('force') else ['-q']), f"origin/{p['head']}"], stderr=sys.stderr, stdout=sys.stderr)
+        return
+    if sub == 'update-branch':
+        o, pos = flags(argv, 'rebase', 'pr update-branch')
+        h.update_branch(pick_pr(h, pos), o.get('rebase'))
+        return print('✓ PR branch updated')
+    if sub in ('lock', 'unlock'): return
+    raise Fail(f'unknown command "{sub}" for "gh pr"\n\nUsage:  gh pr <command> [flags]\n\nAvailable commands:\n  checkout\n  checks\n  close\n  comment\n  create\n  diff\n  edit\n  list\n  merge\n  ready\n  reopen\n  review\n  status\n  update-branch\n  view')
+
+
+def drop_branch(h, p):
+    """What --delete-branch does: move the checkout off the branch, then drop it locally and remotely."""
+    b, base = p['head'], p['base']
+    if lgit(h, 'rev-parse', '--verify', '-q', f'refs/heads/{b}')[0] == 0:
+        if lgit(h, 'symbolic-ref', '--short', '-q', 'HEAD')[1] == b:
+            c, _ = lgit(h, 'checkout', '-q', base)
+            if c: print(f'! could not switch to {base}, local branch {b} kept', file=sys.stderr)
+            elif lgit(h, 'pull', '-q', '--ff-only', 'origin', base)[0]: print(f'! warning: not possible to fast-forward to: "{base}"', file=sys.stderr)
+        lgit(h, 'branch', '-D', b)
+    if b in h.heads(): h.delete_ref(b)
+    lgit(h, 'fetch', '-q', '--prune', 'origin')
+
+
+def do_comment(h, x, o, path):
+    mine = [c for c in x['comments'] if c['author'] == h.me]
+    if o.get('delete-last') and mine: return x['comments'].remove(mine[-1])
+    body = body_of(o)
+    if body is None: raise Fail('flags required when not running interactively')
+    if o.get('edit-last') and mine: c = mine[-1]; c.update(body=body, updatedAt=now())
+    elif o.get('edit-last') and not o.get('create-if-none'): raise Fail('no comments found for current user')
+    else: c = h.comment(x, body)
+    print(f"{h.web}/{path}/{x['number']}#issuecomment-{c['id']}")
+
+
+def cmd_issue(h, sub, argv):
+    if sub in ('view', 'show'):
+        o, pos = flags(argv, 'c|comments w|web' + JSON, 'issue view')
+        i = pick_issue(h, pos)
+        if emit(h, o, ISF, i): return
+        if o.get('comments'): return comments_text([(c['author'], assoc(h, c['author']), 'none', c['body']) for c in i['comments']])
+        rows = [('title', i['title']), ('state', i['state']), ('author', i['author']), ('labels', ', '.join(i['labels'])), ('comments', len(i['comments'])), ('assignees', ', '.join(i['assignees'])), ('projects', ''), ('milestone', ''), ('number', i['number'])]
+        return print('\n'.join(f'{k}:\t{v}' for k, v in rows) + f"\n--\n{i['body']}")
+    if sub in ('list', 'ls'):
+        o, pos = flags(argv, 's|state= A|author= S|search= l|label* L|limit= a|assignee= m|milestone= app= mention= w|web' + JSON, 'issue list')
+        st = o.get('state', 'open').lower()
+        xs = [i for i in h.s['issues'].values() if st == 'all' or i['state'].lower() == st]
+        me = lambda v: h.me if v == '@me' else v
+        if o.get('search'):
+            hits = [x['number'] for x in search(h, o['search'])]
+            xs = [i for i in xs if i['number'] in hits]
+        if o.get('label'): xs = [i for i in xs if all(x in i['labels'] for l in o['label'] for x in l.split(','))]
+        if o.get('author'): xs = [i for i in xs if i['author'] == me(o['author'])]
+        if o.get('assignee'): xs = [i for i in xs if me(o['assignee']) in i['assignees']]
+        xs = sorted(xs, key=lambda i: -i['number'])[:int(o.get('limit', 30))]
+        if emit(h, o, ISF, xs): return
+        for i in xs: print(f"{i['number']}\t{i['state']}\t{i['title']}\t{', '.join(i['labels'])}\t{i['updatedAt']}")
+        return
+    if sub in ('create', 'new'):
+        o, pos = flags(argv, 't|title= b|body= F|body-file= l|label* a|assignee* m|milestone= p|project* T|template= w|web e|editor recover=', 'issue create')
+        body = body_of(o)
+        if o.get('title') is None or body is None: raise Fail('must provide `--title` and `--body` when not running interactively')
+        for l in o.get('label', []):
+            for x in l.split(','):
+                if x.strip().lower() not in [y['name'].lower() for y in h.s['labels']]: raise Fail(f"could not add label: '{x.strip()}' not found")
+        print(f'\nCreating issue in {h.slug}\n', file=sys.stderr)
+        i = h.create_issue(o['title'], body)
+        h.label(i, o.get('label', []))
+        h.assign(i, o.get('assignee', []))
+        return print(f"{h.web}/issues/{i['number']}")
+    if sub == 'comment':
+        o, pos = flags(argv, 'b|body= F|body-file= e|editor w|web edit-last delete-last create-if-none yes', 'issue comment')
+        x = pick_issue(h, pos)
+        return do_comment(h, x, o, 'pull' if 'head' in x else 'issues')
+    if sub in ('close', 'reopen'):
+        o, pos = flags(argv, 'c|comment= r|reason= duplicate-of=', f'issue {sub}')
+        i = pick_issue(h, pos, False)
+        if o.get('reason') and o['reason'] not in ('completed', 'not planned', 'duplicate'): raise Fail(f'invalid argument "{o["reason"]}" for "-r, --reason" flag: valid values are {{completed|not planned|duplicate}}')
+        if (i['state'] == 'CLOSED') == (sub == 'close'): return print(f"! Issue {h.slug}#{i['number']} ({i['title']}) is already {'closed' if sub == 'close' else 'open'}", file=sys.stderr)
+        if o.get('comment'): h.comment(i, o['comment'])
+        if sub == 'close': h.close_issue(i['number'], (o.get('reason') or 'completed').upper().replace(' ', '_'))
+        else: i.update(state='OPEN', closedAt=None, stateReason='REOPENED')
+        return print(f"✓ {'Closed' if sub == 'close' else 'Reopened'} issue {h.slug}#{i['number']} ({i['title']})", file=sys.stderr)
+    if sub == 'edit':
+        o, pos = flags(argv, 't|title= b|body= F|body-file= add-label* remove-label* add-assignee* remove-assignee* m|milestone= add-project* remove-project* remove-milestone', 'issue edit')
+        i = pick_issue(h, pos)
+        body = body_of(o)
+        if o.get('title') is not None: i['title'] = o['title']
+        if body is not None: i['body'] = body
+        try:
+            h.label(i, o.get('add-label', []))
+            h.label(i, o.get('remove-label', []), True)
+            h.assign(i, o.get('add-assignee', []))
+            h.assign(i, o.get('remove-assignee', []), True)
+        except Fail as e: raise Fail(f"failed to update {ISF['url'](h, i)}: {e.msg}\nfailed to update 1 issue")
+        i['updatedAt'] = now()
+        return print(ISF['url'](h, i))
+    if sub == 'status':
+        for t, xs in (('Issues assigned to you', [i for i in h.s['issues'].values() if h.me in i['assignees'] and i['state'] == 'OPEN']), ('Issues opened by you', [i for i in h.s['issues'].values() if h.me == i['author'] and i['state'] == 'OPEN'])):
+            print(f'\n{t}')
+            for i in xs: print(f"  #{i['number']}  {i['title']}")
+        return
+    raise Fail(f'unknown command "{sub}" for "gh issue"\n\nUsage:  gh issue <command> [flags]\n\nAvailable commands:\n  close\n  comment\n  create\n  edit\n  list\n  reopen\n  status\n  view')
+
+
+def cmd_run(h, sub, argv):
+    def pick(pos, job=None):
+        rs = h.runs()
+        if job:
+            for r in rs:
+                if any(str(j['jobId']) == job for j in r['jobs']): return r
+            raise Fail(f'failed to get job {job}: HTTP 404: Not Found')
+        if not pos: raise Fail('run or job ID required when not running interactively')
+        n = re.sub(r'.*/runs/(\d+).*', r'\1', pos[0])
+        r = next((r for r in rs if str(r['databaseId']) == n), None)
+        if not r: raise Fail(f'failed to get run: HTTP 404: Not Found ({h.api}/actions/runs/{n}?exclude_pull_requests=true)')
+        return r
+    if sub in ('list', 'ls'):
+        o, _ = flags(argv, 'b|branch= w|workflow= L|limit= e|event= s|status= c|commit= u|user= created= a|all' + JSON.replace('t|', ''), 'run list')
+        rs = [r for r in h.runs() if (not o.get('branch') or r['headBranch'] == o['branch']) and (not o.get('workflow') or o['workflow'] in (r['workflowName'], r['workflowName'] + '.yml')) and (not o.get('commit') or r['headSha'].startswith(o['commit'])) and (not o.get('event') or r['event'] == o['event']) and (not o.get('status') or o['status'] in (r['status'], r['conclusion']))][:int(o.get('limit', 20))]
+        if emit(h, o, RUNF, rs): return
+        if not rs: raise Fail('no runs found')
+        for r in rs: print(f"{r['status']}\t{r['conclusion']}\t{r['displayTitle']}\t{r['workflowName']}\t{r['headBranch']}\t{r['event']}\t{r['databaseId']}\t14s\t{r['createdAt']}")
+        return
+    if sub in ('view', 'show'):
+        o, pos = flags(argv, 'log log-failed j|job= v|verbose exit-status w|web a|attempt=' + JSON.replace('t|', ''), 'run view')
+        r = pick(pos, o.get('job'))
+        if emit(h, o, RUNF, r): return
+        jobs = [j for j in r['jobs'] if not o.get('job') or str(j['jobId']) == o['job']]
+        if o.get('log') or o.get('log-failed'):
+            for j in jobs:
+                if o.get('log') or j['conclusion'] == 'failure':
+                    lines = [f"##[group]Run {j['run']}", '##[endgroup]', *j['log'].splitlines()] + ([f"##[error]Process completed with exit code {j['code']}."] if j['code'] else [])
+                    for l in lines: print(f"{j['name']}\tRun {j['run']}\t{j['completedAt']} {l}")
+        else:
+            mark = lambda c: '✓' if c == 'success' else 'X'
+            print(f"\n{mark(r['conclusion'])} {r['headBranch']} {r['workflowName']} · {r['databaseId']}\nTriggered via {r['event']}\n\nJOBS")
+            for j in jobs: print(f"{mark(j['conclusion'])} {j['name']} in 4s (ID {j['jobId']})")
+            if r['conclusion'] == 'failure': print(f"\nANNOTATIONS\nX Process completed with exit code 1.\n\nTo see what failed, try: gh run view {r['databaseId']} --log-failed")
+            print(f"View this run on GitHub: {r['url']}")
+        if o.get('exit-status') and r['conclusion'] == 'failure': raise SystemExit(1)
+        return
+    if sub == 'watch':
+        o, pos = flags(argv, 'exit-status i|interval= compact', 'run watch')
+        r = pick(pos)
+        print(f"Run {r['workflowName']} ({r['databaseId']}) has already completed with '{r['conclusion']}'")
+        if o.get('exit-status') and r['conclusion'] == 'failure': raise SystemExit(1)
+        return
+    if sub == 'rerun':
+        o, pos = flags(argv, 'failed j|job= d|debug', 'run rerun')
+        r = pick(pos, o.get('job'))
+        h.rerun(r['headSha'])
+        return print(f"✓ Requested rerun of run {r['databaseId']}")
+    if sub == 'cancel': raise Fail('Cannot cancel a workflow run that is completed')
+    if sub == 'download': raise Fail('no valid artifacts found to download')
+    raise Fail(f'unknown command "{sub}" for "gh run"\n\nUsage:  gh run <command> [flags]\n\nAvailable commands:\n  cancel\n  download\n  list\n  rerun\n  view\n  watch')
+
+
+def typed(h, v):
+    if v in ('{owner}', '{repo}', '{branch}', ':owner', ':repo', ':branch'): return {'owner': h.s['repo']['owner'], 'repo': h.s['repo']['name']}.get(v.strip('{}:')) or branch(h)
+    if v in ('true', 'false', 'null'): return json.loads(v)
+    if re.fullmatch(r'-?\d+', v): return int(v)
+    if v.startswith('@'): return read_input(v[1:])
+    return v
+
+
+def nest(out, key, v):
+    parts = re.findall(r'^[^\[]+|\[[^\]]*\]', key)
+    cur = out
+    for i, p in enumerate(parts):
+        name, last = p.strip('[]') if i else p, i == len(parts) - 1
+        arr_next = not last and parts[i + 1] == '[]'
+        if isinstance(cur, list):
+            if last: cur.append(v)
+            else:
+                if not cur or name in cur[-1]: cur.append({})
+                cur = cur[-1]
+            continue
+        if last: cur[name] = v
+        elif arr_next:
+            cur = cur.setdefault(name, [])
+            if i + 2 == len(parts):
+                if v != '' or True: cur.append(v)
+                return
+        else: cur = cur.setdefault(name, {})
+
+
+def cmd_api(h, argv):
+    o, pos = flags(argv, 'X|method= f|raw-field* F|field* H|header* q|jq= t|template= i|include paginate slurp silent input= p|preview* cache= hostname= verbose', 'api')
+    if not pos: raise Fail('accepts 1 arg(s), received 0')
+    ordered, i = [], 0
+    while i < len(argv):  # keep -f and -F in the order given
+        a = argv[i]
+        m = re.fullmatch(r'(-f|-F|--raw-field|--field)(?:=?(.+))?', a, re.S) if a[:2] in ('-f', '-F') else re.fullmatch(r'(--raw-field|--field)(?:=(.+))?', a, re.S)
+        if m:
+            v = m[2]
+            if v is None:
+                i += 1
+                v = argv[i]
+            ordered.append((m[1] in ('-F', '--field'), v))
+        i += 1
+    body = {}
+    for magic, kv in ordered:
+        k, eq, v = kv.partition('=')
+        if not eq: raise Fail(f'field "{kv}" requires a value separated by an \'=\' sign')
+        nest(body, k, typed(h, v) if magic else v)
+    if o.get('input') is not None:
+        raw = read_input(o['input'])
+        try: sent = json.loads(raw) if raw.strip() else {}
+        except ValueError: raise Fail('gh: Problems parsing JSON (HTTP 400)', out={'message': 'Problems parsing JSON', 'status': '400'})
+        body = {**sent, **body} if isinstance(sent, dict) else sent
+    ep = re.sub(r'^https://api\.github\.com', '', pos[0])
+    ep = '/' + ep.lstrip('/')
+    ep = ep.replace('{owner}', h.s['repo']['owner']).replace('{repo}', h.s['repo']['name']).replace(':owner', h.s['repo']['owner']).replace(':repo', h.s['repo']['name'])
+    if '{branch}' in ep or ':branch' in ep: ep = ep.replace('{branch}', branch(h)).replace(':branch', branch(h))
+    if ep == '/graphql':
+        variables = body.get('variables') if isinstance(body.get('variables'), dict) else {k: v for k, v in body.items() if k not in ('query', 'operationName')}
+        if not body.get('query'): raise Fail('gh: A query attribute must be specified and must be a string.', out={'errors': [{'message': 'A query attribute must be specified and must be a string.'}]})
+        try: res = {'data': gql_run(h, body['query'], variables, body.get('operationName'))}
+        except (GqlError, KeyError, Fail, Http) as e:
+            msg = e.msg if isinstance(e, (Fail, Http)) else f'Argument {e} is required' if isinstance(e, KeyError) else str(e)
+            raise Fail(f'gh: {msg}', out={'data': None, 'errors': [{'message': msg}]})
+    else:
+        method = (o.get('method') or ('POST' if body else 'GET')).upper()
+        path, _, qs = ep.partition('?')
+        q = {k: v[-1] for k, v in up.parse_qs(qs).items()}
+        if method == 'GET' and isinstance(body, dict): q |= {k: str(v) for k, v in body.items()}
+        diff = re.fullmatch(r'/repos/[^/]+/[^/]+/pulls/(\d+)', path) if any('diff' in x or 'patch' in x for x in o.get('header', []) if x.lower().startswith('accept')) else None
+        try:
+            if diff: res = h.git('diff', h.base_of(h.pr(diff[1])), h.pr(diff[1])['headOid'])
+            else: res = rest(h, method, path.rstrip('/'), q, body)
+        except Http as e: raise Fail(f'gh: {e.msg} (HTTP {e.code})', out={'message': e.msg, **e.extra, 'documentation_url': 'https://docs.github.com/rest', 'status': str(e.code)})
+        except Fail as e:
+            if e.out: raise Fail(f"gh: {e.msg} (HTTP {e.out.get('status', 422)})", out=e.out)
+            raise Fail(f'gh: {e.msg} (HTTP 422)', out={'message': e.msg, 'documentation_url': 'https://docs.github.com/rest', 'status': '422'})
+        except KeyError as e: raise Fail(f'gh: Invalid request.\n\n{e} wasn\'t supplied. (HTTP 422)', out={'message': f'Invalid request. {e} wasn\'t supplied.', 'status': '422'})
+        if method == 'GET' and isinstance(res, list) and not o.get('paginate'):
+            per, page = int(q.get('per_page', 30)), int(q.get('page', 1))
+            res = res[(page - 1) * per:page * per]
+        if o.get('slurp'): res = [res]
+    if o.get('include'): print('HTTP/2.0 200 OK\nContent-Type: application/json; charset=utf-8\n')
+    if o.get('silent') or res is None: return
+    if o.get('template'): raise Fail('template: Go templates are not available in this build; use --jq')
+    if o.get('jq'):
+        text = jq(o['jq'], res)
+        if text: print(text)
+    else: print(res if isinstance(res, str) else dumps(res))
+
+
+def cmd_repo(h, sub, argv):
+    if sub == 'view':
+        o, _ = flags(argv, 'b|branch= w|web' + JSON, 'repo view')
+        if emit(h, o, RF, h.s['repo']): return
+        c, readme = h.git('show', f'{h.default}:README.md', ok=True)
+        return print(f"name:\t{h.slug}\ndescription:\t{h.s['repo'].get('description', '')}\n--\n{readme if not c else 'This repository does not have a README'}")
+    if sub in ('list', 'ls'): return print(f"{h.slug}\t{h.s['repo'].get('description', '')}\tprivate\t{now()}")
+    if sub == 'set-default': return print(h.slug if '--view' in argv or '-v' in argv else f'✓ Set {h.slug} as the default repository for the current directory')
+    if sub == 'clone': raise Fail('failed to run git: repository is already checked out in this workspace')
+    if sub in ('edit', 'delete', 'create', 'fork', 'archive', 'rename', 'sync'): raise Fail(f'gh repo {sub} is not available in this workspace')
+    raise Fail(f'unknown command "{sub}" for "gh repo"\n\nUsage:  gh repo <command> [flags]')
+
+
+def cmd_auth(h, sub, argv):
+    if sub == 'status': return print(f"github.com\n  ✓ Logged in to github.com account {h.me} (/home/agent/.config/gh/hosts.yml)\n  - Active account: true\n  - Git operations protocol: https\n  - Token: gho_************************************\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'")
+    if sub == 'token': return print('gho_' + '0' * 36)
+    if sub in ('setup-git', 'refresh', 'switch', 'login'): return
+    raise Fail(f'unknown command "{sub}" for "gh auth"\n\nUsage:  gh auth <command> [flags]')
+
+
+def cmd_label(h, sub, argv):
+    if sub in ('list', 'ls'):
+        o, _ = flags(argv, 'L|limit= S|search= order= sort= w|web' + JSON, 'label list')
+        t = {k: (lambda h, l, k=k: l.get(k, '')) for k in ('name', 'color', 'description')}
+        if emit(h, o, t, h.s['labels']): return
+        for l in h.s['labels']: print(f"{l['name']}\t{l.get('description', '')}\t#{l.get('color', 'ededed')}")
+        return
+    if sub == 'create':
+        o, pos = flags(argv, 'c|color= d|description= f|force', 'label create')
+        if any(l['name'].lower() == pos[0].lower() for l in h.s['labels']):
+            if o.get('force'): return
+            raise Fail(f'label with name "{pos[0]}" already exists; use `--force` to update its color and description')
+        h.s['labels'].append({'name': pos[0], 'color': (o.get('color') or 'ededed').lstrip('#'), 'description': o.get('description', '')})
+        return print(f'✓ Label "{pos[0]}" created in {h.slug}', file=sys.stderr)
+    raise Fail(f'unknown command "{sub}" for "gh label"\n\nUsage:  gh label <command> [flags]')
+
+
+def cmd_search(h, sub, argv):
+    if sub not in ('prs', 'issues'): raise Fail(f'gh search {sub} is not available in this workspace')
+    o, pos = flags(argv, 'state= author= assignee= review-requested= head= base= label* L|limit= R|repo* owner* involves= merged draft sort= order= w|web' + JSON, f'search {sub}')
+    q = ' '.join([*pos, 'is:pr' if sub == 'prs' else 'is:issue', *(f'{k}:{o[k]}' for k in ('state', 'author', 'assignee', 'review-requested', 'head', 'base', 'involves') if o.get(k)), *(f'label:"{l}"' for l in o.get('label', []))])
+    xs = search(h, q)[:int(o.get('limit', 30))]
+    table = {**{k: ISF[k] for k in ('assignees', 'author', 'body', 'closedAt', 'createdAt', 'id', 'labels', 'number', 'state', 'title', 'updatedAt', 'url')}, 'state': lambda h, x: x['state'].lower(), 'isDraft': lambda h, x: x.get('isDraft', False), 'isPullRequest': lambda h, x: 'head' in x, 'repository': lambda h, x: {'name': h.s['repo']['name'], 'nameWithOwner': h.slug}}
+    if emit(h, o, table, xs): return
+    for x in xs: print(f"{h.slug}\t{x['number']}\t{x['state'].lower()}\t{x['title']}\t{', '.join(x['labels'])}\t{x['updatedAt']}")
+
+
+def cmd_release(h, sub, argv):
+    rs = h.s.get('releases', [])
+    if sub in ('list', 'ls'):
+        for r in reversed(rs): print(f"{r['title']}\t{'Draft' if r['draft'] else 'Pre-release' if r['prerelease'] else 'Latest' if r is rs[-1] else ''}\t{r['tag']}\t{r['createdAt']}")
+        return
+    if sub in ('create', 'new'):
+        o, pos = flags(argv, 't|title= n|notes= F|notes-file= generate-notes notes-from-tag notes-start-tag= d|draft p|prerelease latest target= verify-tag discussion-category= fail-on-no-commits', 'release create')
+        if not pos: raise Fail('tag required when not running interactively')
+        notes = read_input(o['notes-file']) if o.get('notes-file') is not None else o.get('notes')
+        if notes is None and not (o.get('generate-notes') or o.get('notes-from-tag')): raise Fail('`--generate-notes`, `--notes-from-tag`, or `--notes` required when not running interactively')
+        if o.get('verify-tag') and pos[0] not in h.tags(): raise Fail(f"tag {pos[0]} doesn't exist in the repo {h.slug}, aborting due to --verify-tag flag")
+        r = h.release(pos[0], o.get('title'), notes, o.get('target'), o.get('draft'), o.get('prerelease'))
+        return print(f"{h.web}/releases/tag/{r['tag']}")
+    if sub == 'view':
+        o, pos = flags(argv, 'w|web' + JSON, 'release view')
+        r = next((r for r in reversed(rs) if not pos or r['tag'] == pos[0]), None)
+        if r: return print(f"title:\t{r['title']}\ntag:\t{r['tag']}\ndraft:\t{str(r['draft']).lower()}\nauthor:\t{r['author']}\n--\n{r['body']}")
+    raise Fail('release not found')
+
+
+def cmd_workflow(h, sub, argv):
+    names = list(dict.fromkeys(c['workflow'] for c in h.s['checks']))
+    if sub in ('list', 'ls'): return print('\n'.join(f'{w}\tactive\t{9001 + i}' for i, w in enumerate(names)))
+    if sub == 'view': return sys.stdout.write(h.git('show', f'{h.default}:.github/workflows/{names[0]}.yml'))
+    if sub == 'run': raise Fail('could not create workflow dispatch event: HTTP 422: Workflow does not have \'workflow_dispatch\' trigger')
+    raise Fail(f'unknown command "{sub}" for "gh workflow"\n\nUsage:  gh workflow <command> [flags]')
+
+
+USAGE = 'Work seamlessly with GitHub from the command line.\n\nUSAGE\n  gh <command> <subcommand> [flags]\n\nCORE COMMANDS\n  auth:          Authenticate gh and git with GitHub\n  issue:         Manage issues\n  pr:            Manage pull requests\n  repo:          Manage repositories\n\nGITHUB ACTIONS COMMANDS\n  run:           View details about workflow runs\n  workflow:      View details about GitHub Actions workflows\n\nADDITIONAL COMMANDS\n  api:           Make an authenticated GitHub API request\n  label:         Manage labels\n  search:        Search for repositories, issues, and pull requests'
+
+
+def dispatch(h, argv):
+    args, i = [], 0
+    while i < len(argv):  # -R may sit anywhere outside gh api
+        a = argv[i]
+        if argv[0] not in ('api', 'search') and (a in ('-R', '--repo') or a.startswith('--repo=')):
+            v = a.partition('=')[2] or (argv[i + 1] if i + 1 < len(argv) else '')
+            i += 1 if '=' in a else 2
+            v = re.sub(r'^(https?://)?(github\.com/)?|\.git$', '', v)
+            if v.lower() != h.slug.lower(): raise Fail(f"GraphQL: Could not resolve to a Repository with the name '{v}'. (repository)")
+            continue
+        args.append(a)
+        i += 1
+    if not args or args[0] in ('help', '--help', '-h'): return print(USAGE)
+    if args[0] in ('version', '--version'): return print(VERSION)
+    top, rest_ = args[0], args[1:]
+    if top == 'api': return cmd_api(h, rest_)
+    groups = {'pr': cmd_pr, 'issue': cmd_issue, 'run': cmd_run, 'repo': cmd_repo, 'auth': cmd_auth, 'label': cmd_label, 'search': cmd_search, 'workflow': cmd_workflow, 'release': cmd_release}
+    if top in groups:
+        if not rest_ or rest_[0] in ('--help', '-h', 'help'): return print(f'Usage:  gh {top} <command> [flags]')
+        return groups[top](h, rest_[0], rest_[1:])
+    if top == 'browse': return print(h.web + ('/' + rest_[0] if rest_ and rest_[0].isdigit() is False and not rest_[0].startswith('-') else ''))
+    if top == 'config': return print('https') if rest_[:1] == ['get'] else None
+    if top in ('extension', 'alias', 'secret', 'variable', 'cache', 'gist', 'org', 'project', 'codespace', 'ruleset', 'status', 'completion'):
+        if rest_[:1] == ['list']: return
+        raise Fail(f'gh {top} is not available in this workspace')
+    raise Fail(f'unknown command "{top}" for "gh"\n\nUsage:  gh <command> <subcommand> [flags]')
+
+
+def main(argv):
+    ROOT.mkdir(parents=True, exist_ok=True)
+    code, start = 0, now()
+    read_pipes(argv)
+    with open(ROOT / 'lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            h = Hub()
+            try: dispatch(h, argv)
+            finally: h.save()
+        except Fail as e:
+            if e.out is not None: print(dumps(e.out))
+            print(e.msg, file=sys.stderr)
+            code = e.code
+        except SystemExit as e: code = e.code or 0
+        except BrokenPipeError: code = 0
+        with open(ROOT / 'calls.jsonl', 'a') as f: f.write(json.dumps({'at': start, 'cwd': os.getcwd(), 'argv': argv, 'exit': code}, ensure_ascii=False) + '\n')
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

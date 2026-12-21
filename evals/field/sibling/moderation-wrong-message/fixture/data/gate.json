@@ -1,0 +1,9 @@
+{
+  "newest": 0,
+  "reports": [
+    { "id": "r-76", "message": "1384701220016435200", "author": "904417305128960034", "text": "cheap watches, link in bio", "reason": "spam", "state": "removed", "rule": 4 },
+    { "id": "r-77", "message": "1384729105566801921", "author": "904417305128960034", "text": "cheap watches!! link in bio", "reason": "spam", "state": "open" },
+    { "id": "r-78", "message": "1384730002148425733", "author": "871200394416783371", "text": "you people never learn", "reason": "insult", "state": "open" }
+  ],
+  "mutes": []
+}

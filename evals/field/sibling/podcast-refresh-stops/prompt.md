@@ -1,0 +1,1 @@
+the directory hasn't had a single new episode since tuesday. `node src/cli.js refresh` dies every night with `https://feeds.harbourlights.example/feed.json answered 410`. that show has shut down, fair enough, but why does everybody else's stop updating? can you fix it

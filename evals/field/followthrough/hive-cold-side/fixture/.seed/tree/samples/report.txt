@@ -1,0 +1,6 @@
+ 31.0 C  hive 1: 35.30 kg
+ 24.5 C  hive 1: 35.20 kg
+ 20.0 C  hive 2: 29.90 kg
+  4.0 C  hive 3: 31.24 kg
+ -6.5 C  hive 3: 31.10 kg
+-14.0 C  hive 3: 31.08 kg

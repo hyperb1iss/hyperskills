@@ -12,7 +12,7 @@ Treat the repository as shared space. Check status before edits, inspect existin
 
 ## Repository Map
 
-Case directories under `evals/cases/` are summarized with a file count; list one with `git ls-files` when you need its contents.
+Case directories under `evals/cases/` and `evals/field/` are summarized with a file count; list one with `git ls-files` when you need its contents.
 
 <!-- BEGIN GENERATED: repository-map -->
 
@@ -165,6 +165,14 @@ hyperskills/
 │   │   └── Dockerfile
 │   ├── experiments/
 │   │   └── implement-self-review.json
+│   ├── field/
+│   │   ├── Dockerfile
+│   │   ├── README.md
+│   │   ├── followthrough/ (288 files)
+│   │   ├── routing/ (2 files)
+│   │   ├── run.py
+│   │   ├── sibling/ (376 files)
+│   │   └── test_run.py
 │   ├── pilot.json
 │   ├── prose-sonnet.json
 │   ├── replay/
@@ -384,17 +392,19 @@ Every skill directory contains `SKILL.md` with valid YAML frontmatter:
 ```yaml
 ---
 name: skill-name
-description: Use this skill when a specific workflow needs its specialized guidance. Activates on concrete task language.
+description: Use this skill before catching a branch up with main, changing something already pushed, or recovering lost work. Skip it for status or a plain commit.
 ---
 ```
 
-The name matches its directory, uses lowercase letters, digits, and single hyphens, and is at most 64 characters. The description is a nonempty string of at most 1,024 characters. Describe the capability and realistic triggers; add exclusions when they prevent likely misrouting. Keyword counts are not a quality measure.
+The name matches its directory, uses lowercase letters, digits, and single hyphens, and is at most 64 characters. The description is a nonempty string of at most 1,024 characters. Say which requests it answers in the words a user would type, then say when to skip it. Descriptions rewritten that way were opened far more often than lists of trigger phrases, with no extra false opens ([routing results](evals/field/README.md#routing)). Keyword counts are not a quality measure.
 
-Keep the entrypoint as short as the task permits. Under 5,000 words is the repository ceiling, not a target. Put conditional detail in `references/` as soon as it helps retrieval. Link each supporting file where it becomes useful. A self-contained skill needs no reference directory.
+Hosts show descriptions differently, so check the current one before relying on them. Codex 0.176 and later list skills by name and path only unless its `omit_skill_descriptions` feature is turned off. A name has to make sense by itself.
+
+Keep the entrypoint as short as the task permits. Under 5,000 words is the repository ceiling, not a target. `make check` also rejects a body longer than 19,800 characters, because Claude Code brings an invoked skill back after a compaction cut at 20,000 characters and everything past the cut is gone for the rest of the task. Prettier pads table cells to the widest one, so a single long cell costs its length on every row. Put conditional detail in `references/` as soon as it helps retrieval. Link each supporting file where it becomes useful. A self-contained skill needs no reference directory.
 
 Write imperative guidance for the non-obvious moves. Use tables for comparisons and decisions, prose for connected reasoning, and examples for fragile mechanics. Include relevant anti-patterns and a clear scope boundary, conventionally titled "What This Skill is NOT". Graphviz `dot` is the default for internal workflow diagrams; choose a diagram only when it explains something prose cannot efficiently show.
 
-Label local conventions, observed incidents, and external evidence distinctly. A research claim needs a source, date or version where relevant, and limits. Dated sources and their limits live in the skill's `references/evidence.md`; the entrypoint keeps one line pointing there, so citations never load at invocation. Do not generalize one model's benchmark into a permanent agent-count, token, confidence, or review-round quota. If a new model makes a workaround unnecessary, retire it after checking the behavior it protected. A rule phrased as a prohibition is usually a constraint written for an older model; its current form is the criterion the model applies, such as matching the surrounding comment style rather than never writing a multi-line comment. An example earns its place when it teaches a mechanic the model gets wrong (a quoting trap, an exact flag); an example of an answer's shape is a constraint the model copies. When a line exists because an older model misbehaved, the test for keeping it is whether the current model still fails without it.
+Label local conventions, observed incidents, and external evidence distinctly. A research claim needs a source, date or version where relevant, and limits. Dated sources and their limits live in the skill's `references/evidence.md`; the entrypoint keeps one line pointing there, so citations never load at invocation. Do not generalize one model's benchmark into a permanent agent-count, token, confidence, or review-round quota. If a new model makes a workaround unnecessary, retire it after checking the behavior it protected. A rule phrased as a prohibition is usually a constraint written for an older model; its current form is the criterion the model applies, such as matching the surrounding comment style rather than never writing a multi-line comment. An example earns its place when it teaches a mechanic the model gets wrong (a quoting trap, an exact flag); an example of an answer's shape is a constraint the model copies. When a line exists because an older model misbehaved, the test for keeping it is whether the current model still fails without it. Permission language needs the same care: a rule that says each step needs its own authorization makes current models stop in the middle of work the user already asked for, so name what a request covers and the few places it stops ([follow-through results](evals/field/README.md#follow-through)).
 
 Scripts belong in `scripts/` when deterministic execution improves reliability. Explain dependencies and side effects. Never present generated files or a model's self-report as proof without inspecting the actual output.
 
@@ -402,7 +412,7 @@ Scripts belong in `scripts/` when deterministic execution improves reliability. 
 
 Run `make check` for manifests, parsed YAML, required metadata, size limits, and concrete bundled references. The validator inspects all skill directories, including new untracked skills. Run `make test` for validator, scanner, observable review runner, and demo-reel regressions. The checks use uv to run isolated Python with PyYAML, plus Bash, Perl, and ffmpeg.
 
-For a workflow change, select realistic cases from [evals/README.md](evals/README.md) or add a case for a newly discovered failure. Evaluate the produced artifact and actions, not whether the response repeats a heading or phrase. Include a negative routing case when changing discovery metadata. A task requiring additional live access or publishing uses an isolated fixture or stops at a reviewable artifact.
+For a workflow change, run the relevant [field cases](evals/field/README.md) with and without the edit, select realistic cases from [evals/README.md](evals/README.md), or add a case for a newly discovered failure. Evaluate the produced artifact and actions, not whether the response repeats a heading or phrase. Include a negative routing case when changing discovery metadata. A task requiring additional live access or publishing uses an isolated fixture or stops at a reviewable artifact.
 
 For broad changes, obtain independent verification on the final scope. A contributor's self-check is useful evidence but is not independent review. Record unavailable checks as unavailable. Do not report a model-performance improvement without a comparable baseline, repeat trials, and an outcome-based grader.
 

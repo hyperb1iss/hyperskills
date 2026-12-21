@@ -1,0 +1,23 @@
+{
+  "extras": ["sourdough", "salted butter", "coffee"],
+  "menus": {
+    "spring-wedding": {
+      "name": "Spring wedding",
+      "dishes": [
+        {"id": "asparagus", "name": "Asparagus, brown butter", "grams": 120, "price": 650},
+        {"id": "trout", "name": "Cured trout, dill", "grams": 90, "price": 890},
+        {"id": "lamb", "name": "Lamb shoulder, broad beans", "grams": 220, "price": 1450},
+        {"id": "pavlova", "name": "Rhubarb pavlova", "grams": 140, "price": 520}
+      ]
+    },
+    "office-lunch": {
+      "name": "Office lunch",
+      "dishes": [
+        {"id": "soup", "name": "Pea soup", "grams": 300, "price": 420},
+        {"id": "quiche", "name": "Leek quiche", "grams": 180, "price": 560}
+      ]
+    }
+  },
+  "clients": {},
+  "orders": {}
+}

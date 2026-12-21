@@ -1,6 +1,6 @@
 ---
 name: git
-description: Use this skill for complex git operations including rebases, merge conflict resolution, cherry-picking, branch management, PR branch upkeep, or repository archaeology. Activates on mentions of git rebase, merge conflict, cherry-pick, git history, branch cleanup, git bisect, worktree, force push, force-with-lease, PR branch, stacked PR, squash-merge, lease, shared repo, or complex git operations.
+description: "Use this skill before any git operation that rewrites, moves or publishes existing commits: catching a branch up with main, changing something already pushed, rebase, squash, force push, merge conflicts, cherry-pick, bisect, stacked PRs, worktrees, branch cleanup, or recovering lost work. Covers pinned leases, shared checkouts, and proof after a rewrite. Skip it for status, a plain commit, or an ordinary push."
 ---
 
 # Git Operations
@@ -90,12 +90,15 @@ Same shape for any generated lockfile. Fold the regenerated lockfile back into t
 
 Ownership and review state decide, not pushed-ness:
 
-| Situation                                         | Use                                                                         |
-| ------------------------------------------------- | --------------------------------------------------------------------------- |
-| Your own PR branch behind main (pushed or not)    | Rebase + pinned-lease push. Hold pushes while a review is actively reading. |
-| Branch checked out in another worktree            | Work there; don't steal the checkout.                                       |
-| Genuinely shared branch (others based work on it) | **Never rebase.** Merge, or `git revert` for published mistakes.            |
-| Cleaning up messy commits before PR               | `git rebase -i` with squash/fixup                                           |
+| Situation                                           | Use                                                                         |
+| --------------------------------------------------- | --------------------------------------------------------------------------- |
+| Your own PR branch behind main (pushed or not)      | Rebase + pinned-lease push. Hold pushes while a review is actively reading. |
+| Branch checked out in another worktree              | Work there; don't steal the checkout.                                       |
+| Your branch, plus a teammate's commit on the remote | Rebase and carry their commit (below)                                       |
+| Others build on it or keep committing to it         | Merge, or `git revert` for published mistakes                               |
+| Cleaning up messy commits before PR                 | `git rebase -i` with squash/fixup                                           |
+
+A teammate's commit on the branch you were asked to rebase is work to carry, not a reason to stop. Fetch it, replay it with its author intact, and say whose work you carried. When the task includes updating the remote, pin the lease to the tip that holds it. Rewrite a branch others are building on only when the user asks for it knowing that.
 
 Ceremony scales with collaborator count (a solo repo can live on main), but the push-boundary rules hold regardless.
 
@@ -172,10 +175,13 @@ Multiple agents (and humans) work the same repo concurrently. Causation decides 
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ambiguous churn in shared files        | Restore churn your own commands generated; leave others' work untouched, even in the same file                                                                                                                                  |
 | Co-edited file, mixed hunks            | Stage only your hunks (`git add -p`, or a hand-built patch via `git apply --cached --unidiff-zero`), then commit the index: `git commit <file>`/`--only` commits the worktree copy and swallows unstaged sibling hunks          |
+| Taking a file from another commit      | `git checkout <commit> -- <paths>` stages silently; check `git diff --cached --name-only` before the next commit                                                                                                                |
 | `index.lock`                           | Triage before removing: owning operation and process (`lsof`/`ps`). Git lockfiles can be empty while active; no visible open handle alone does not establish staleness. Remove only after confirming the owning operation ended |
 | Another agent's rebase in progress     | Hold your verified commit, but a blocker must reproduce before you report it, and after repeated blocked turns escalate with pid + age as a question, not a fact                                                                |
 | Branch checked out in another worktree | Work there; don't steal the checkout                                                                                                                                                                                            |
 | Multi-worktree edits                   | Edit tools root at the original cwd. Identity-check (`git branch --show-current` + `pwd`) before editing; status-check every involved worktree after                                                                            |
+
+Read the whole `git diff --cached` right before you commit. Hunks another agent staged are theirs, so coordinate before yours go in.
 
 ## Hooks
 
@@ -189,31 +195,6 @@ When running without a terminal, account for commands that open an editor.
 - No parallel git commands during surgery: `index.lock` collisions are self-inflicted
 - When the sequencer wedges ("patch staged, commit not recorded"), read `.git/rebase-merge` state files and resume with `git commit -C <sha>` instead of firing recovery commands speculatively
 
-## Safety Rules
-
-1. **Never rebase genuinely shared branches**: your own PR branch is yours to rebase
-2. **Pin the lease**: `--force-with-lease=refs/heads/<branch>:<sha>`, confirmed via `ls-remote` immediately before the push; never bare `--force`
-3. **Regenerate encoded artifacts**: never text-merge them
-4. **Backup ref before destructive ops**: `git branch backup/pre-op-$(date +%Y%m%d-%H%M%S)`; recovery infrastructure, not ceremony, so persist the name and old base to a scratch file
-5. **Prove history rewrites**: backup the pre-rewrite head, then explicit-range `range-diff` to confirm every changed commit is intentional
-6. **Identity-check before edits in multi-worktree repos**: `git branch --show-current` + `pwd`
-
-## Anti-Patterns
-
-| Anti-Pattern                                          | Fix                                                                                                                                     |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Manually merging generated lockfiles                  | Take one side, regenerate with the package tool                                                                                         |
-| Trusting a lockfile check that never installs         | Verify with the gate's exact command (`pnpm install --frozen-lockfile`) in a throwaway worktree                                         |
-| Plain rebase over a squash-merged base                | `git rebase --onto <new-base> <old-base-sha>`: only your commits replay                                                                 |
-| Merge gymnastics to dodge a force-push on a PR branch | Proper rebase + pinned-lease push. Ancestry poisoning triggers review dragnets                                                          |
-| Rebasing a genuinely shared branch                    | Merge, or create a new branch                                                                                                           |
-| Using `--force`                                       | Pinned `--force-with-lease` on a branch you own; a genuinely shared branch needs its owner's go-ahead first                             |
-| Stacked `-m` flags for multi-line commit bodies       | `git commit -F -` heredoc or a message file                                                                                             |
-| Running recovery commands by habit                    | Inspect `status`, `log`, and `reflog` first                                                                                             |
-| Staging unrelated work                                | Stage owned paths or hunks, inspect the complete index, then commit without path arguments; coordinate if someone else owns staged work |
-| `git checkout <commit> -- <paths>` then committing    | It **stages silently**; check `git diff --cached --name-only` before each commit or it swallows unintended files                        |
-| Assuming a rebase kept your commits                   | Inspect the explicit-range `range-diff` and verify the resulting content per the proofs table                                           |
-
 ## Sources and Applicability
 
 Reviewed through 2026-12-18. Sources and their limits are in `references/evidence.md`.
@@ -221,5 +202,5 @@ Reviewed through 2026-12-18. Sources and their limits are in `references/evidenc
 ## What This Skill is NOT
 
 - Not for routine `git status` or simple commits.
-- Not permission to rewrite genuinely shared history.
+- Not permission to rewrite history other branches are built on.
 - Not a replacement for understanding the diff before committing.

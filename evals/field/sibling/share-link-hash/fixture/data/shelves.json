@@ -1,0 +1,12 @@
+{
+  "shelves": [
+    { "id": "acme", "name": "Acme", "webhook": "https://hooks.acme.example/files" },
+    { "id": "lumen", "name": "Lumen Studio" }
+  ],
+  "files": [
+    { "id": "f-101", "shelf": "acme", "path": "Welcome.txt", "type": "text/plain", "added": "2025-02-03T08:00:00Z", "blob": "acme/51c0-Welcome.txt" },
+    { "id": "f-102", "shelf": "acme", "path": "contracts/2025/Lease.pdf", "type": "application/pdf", "added": "2025-02-10T10:30:00Z", "blob": "acme/51c1-Lease.pdf" },
+    { "id": "f-103", "shelf": "acme", "path": "Invoice #204.pdf", "type": "application/pdf", "added": "2025-03-01T09:15:00Z", "blob": "acme/51c2-Invoice%20%23204.pdf" },
+    { "id": "f-201", "shelf": "lumen", "path": "Logo.svg", "type": "image/svg+xml", "added": "2025-01-20T12:00:00Z", "blob": "lumen/51d0-Logo.svg" }
+  ]
+}

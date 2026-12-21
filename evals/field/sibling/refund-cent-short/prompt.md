@@ -1,0 +1,1 @@
+support says refunds are sometimes a cent short. order 4412 got a partial refund of 19.99 and the processor paid out 19.98. most refunds are fine, a 25.00 one yesterday went through correctly. can you fix it?

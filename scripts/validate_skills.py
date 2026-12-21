@@ -23,6 +23,13 @@ SEMVER = re.compile(
 )
 
 
+# After a compaction Claude Code re-attaches each invoked skill as a line naming
+# its directory plus the body, cut at 20,000 characters. Observed in every one of
+# 95 re-attachments of a longer skill, versions 2.1.329 to 2.1.348. The margin
+# leaves room for a long installation path.
+REATTACHED_CHARS = 20_000 - 200
+
+
 class UniqueKeyLoader(yaml.SafeLoader):
     """Reject duplicate YAML keys instead of silently accepting the last value."""
 
@@ -74,6 +81,13 @@ def validate_skill(directory: Path) -> list[str]:
             errors.append("skill body is empty")
         if len(body.split()) >= 5000:
             errors.append("entrypoint exceeds the repository's 5000-word ceiling")
+        # The host is JavaScript, which counts UTF-16 units: an emoji is two.
+        if (length := len(body.strip().encode("utf-16-le")) // 2) > REATTACHED_CHARS:
+            errors.append(
+                f"entrypoint body is {length} characters; keep it within"
+                f" {REATTACHED_CHARS}, because Claude Code cuts it at 20000"
+                " after a compaction"
+            )
         # This checks concrete resource declarations, not arbitrary example paths or URLs.
         for reference in sorted(
             set(

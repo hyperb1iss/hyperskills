@@ -1,6 +1,6 @@
 ---
 name: tui-design
-description: Use this skill when designing terminal user interfaces, creating TUI layouts, choosing TUI color schemes, implementing keyboard navigation, building terminal dashboards, or working with any TUI framework. Activates on mentions of TUI design, terminal UI, Ratatui layout, Ink components, Textual widgets, Bubbletea views, terminal color palette, keybinding design, panel layout, split panes, terminal dashboard, box-drawing characters, sparklines, progress bars, modal dialogs, focus management, or terminal accessibility.
+description: "Use this skill before designing or building anything interactive in a terminal: layout and panes, colors, keybindings, focus, lists with previews, dashboards, dialogs, progress, resizing, or accessibility, in Ratatui, Textual, Ink, Bubble Tea, or any other framework. Skip it for plain command output."
 ---
 
 # TUI Design System

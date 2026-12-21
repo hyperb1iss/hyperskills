@@ -44,6 +44,17 @@ npx skills add hyperb1iss/hyperskills --skill implement
 
 Use the installer's supported agent selection to choose your host. Check its current help rather than assuming every host has the same skill directory or invocation syntax.
 
+### Codex
+
+Codex 0.176 and later list installed skills by name and file path and leave their descriptions out. Codex then has to guess from the name, and it often skips the skill. Add this to `~/.codex/config.toml` to put the descriptions back:
+
+```toml
+[features]
+omit_skill_descriptions = false
+```
+
+On 56 ordinary requests that each belong to one of these skills, Codex 0.179 opened the right one 32 times without descriptions and 54 times with them ([method and limits](evals/field/README.md#routing)).
+
 ### Local development
 
 ```bash
@@ -98,7 +109,7 @@ Turn requirements into dependency-aware tasks with observable completion criteri
 
 ### `implement`
 
-Make a focused change and verify the behavior where another component consumes it. Covers error diagnosis, shared-workspace ownership, meaningful test receipts, compatibility, and recovery. Verification grows with the uncertainty and consequences of the change.
+Make a focused change and verify the behavior where another component consumes it. A reported bug is treated as one sighting of a mistake, so the fix covers every place that makes it. Also covers regression tests, design pressure, the defects reviewers find most, and what to do when review rounds pile up.
 
 ```text
 /hyperskills:implement
@@ -138,7 +149,7 @@ Delegate raster generation or editing when another harness needs Codex's image c
 
 ### `super-good-pr`
 
-Write and maintain PR descriptions with a clear title, a causal opening, and a visible path through the mechanism and evidence. Worked examples show how a small fix, a complex boundary, and a scoped update need different amounts of explanation. Preserve human-authored sections and template requirements. Refresh claims when the artifact changes, and distinguish a rewritten commit identity from changed content.
+Write and maintain PR descriptions with a clear title, a causal opening, and a visible path through the mechanism and evidence. Worked examples show how a small fix, a complex boundary, and a scoped update need different amounts of explanation. Preserve human-authored sections and template requirements. Spells out which steps a request to open, rework, or land a pull request already covers, and the few places to stop.
 
 ```text
 /hyperskills:super-good-pr

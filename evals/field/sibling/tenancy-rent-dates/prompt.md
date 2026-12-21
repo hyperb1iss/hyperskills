@@ -1,0 +1,1 @@
+the tenant at 14 quay street (tenancy t-208, moved in january 31st) says the app skips february and then wants rent on march 3rd as well as march 31st. it gets the dates from GET /tenancies/t-208/rent. can you fix it?

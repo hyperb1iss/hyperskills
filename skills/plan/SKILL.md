@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Use this skill when decomposing complex work into verifiable tasks and dependencies before or during implementation. Activates on mentions of write a plan, create a plan, break this down, task decomposition, implementation plan, what are the steps, plan the work, spec this out, or decompose this feature.
+description: "Use this skill when the request is to lay work out rather than do it: break a change into tasks, chunks or PRs, decide what order the pieces go in, divide it between people or agents, or write a spec or implementation plan. Covers verifiable tasks, dependencies, and acceptance checks."
 ---
 
 # Structured Planning

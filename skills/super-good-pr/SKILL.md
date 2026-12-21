@@ -1,6 +1,6 @@
 ---
 name: super-good-pr
-description: Use this skill when writing or maintaining a pull request description or responding to review feedback. Activates on mentions of write a PR, PR description, draft a PR, open a pull request, polish this PR, make this PR good, banger PR, PR body, refresh the PR body, review reply, or describe these changes.
+description: "Use this skill before writing or changing anything on a pull request: open one, describe a branch for reviewers, refresh a PR body, answer review comments, send it back to reviewers, or land an approved PR. Covers the title and body, evidence, rollout answers, replies, and which steps a request already covers. To judge the code itself use hyper-pr-review."
 ---
 
 # Super Good PR Descriptions
@@ -31,7 +31,7 @@ Keep the causal chain intact: trigger, consequence, changed behavior, reason the
 
 Describe the final system. Leave routine development history in the commits and conversation. A rejected approach belongs in the body only when explaining its trade-off helps evaluate the chosen design. After a squash, retain that design rationale without recreating a session diary.
 
-State boundaries that affect adoption or review. Do not enumerate untouched files or hypothetical alternatives just to fill a blast-radius section. If necessary work is unfinished and authorized, finish it. A draft PR can still be useful for early design feedback or external validation; label its incomplete work and readiness accurately. Do not expand the implementation scope while writing a description merely to avoid disclosing a gap.
+State boundaries that affect adoption or review. Do not enumerate untouched files or hypothetical alternatives just to fill a blast-radius section. If the request includes work that is unfinished, finish it. A draft PR can still be useful for early design feedback or external validation; label its incomplete work and readiness accurately. Do not expand the implementation scope while writing a description merely to avoid disclosing a gap.
 
 ## Shape the body
 
@@ -58,7 +58,7 @@ Use review guidance to connect a question to its evidence: "Start with the trans
 
 ## Answer the deploy questions in the body
 
-When operators must watch or reverse a change, include the relevant answers in the rollout section. Refresh them as behavior changes, within the authorized editing scope.
+When operators must watch or reverse a change, include the relevant answers in the rollout section. Refresh them as behavior changes.
 
 | Question           | What the body states                                                                                                                                                                          |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -95,9 +95,9 @@ Keep receipts tied to the tested revision and relevant environment. A changed SH
 | Squash with an identical final tree                                | Preserve applicable content evidence; rerun checks dependent on history or the new head            |
 | Live external behavior is the claim                                | Recheck when external state may have changed                                                       |
 
-GitHub's merge requirements and repository rules still govern. When a CI job is the only end-to-end proof, name its result for the current head SHA. Wait for that result before an authorized review re-request.
+GitHub's merge requirements and repository rules still govern. When a CI job is the only end-to-end proof, name its result for the current head SHA. Wait for that result before re-requesting review.
 
-After a push that changes the described behavior, refresh an agent-owned body within the authorized scope. Update claims that actually changed. If the user froze the description, put factual drift in the session handoff and wait for authorization to edit the frozen artifact.
+After a push that changes the described behavior, refresh an agent-owned body, updating the claims that actually changed. If the user froze the description, put factual drift in the session handoff instead.
 
 ## Diagrams and visual evidence
 
@@ -105,23 +105,19 @@ Use a diagram when it resolves reviewer uncertainty about request flow, state, t
 
 GitHub supports Mermaid fenced blocks; its [diagram documentation](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) explains supported rendering and version inspection. Keep labels and syntax compatible with the renderer, and verify the rendered result when available.
 
-| Change                    | Useful visual                                                          |
-| ------------------------- | ---------------------------------------------------------------------- |
-| Request path or topology  | Small flowchart; before/after if the changed edge is otherwise unclear |
-| Protocol or call ordering | Sequence diagram                                                       |
-| State transitions         | State diagram                                                          |
-| Schema relationships      | Entity relationship diagram                                            |
-| UI behavior               | Screenshot or short clip showing the relevant state                    |
-
 A diagram is a factual claim. Draw only verified components and ordering. Include a legend when needed rather than hiding meaningful distinctions. Do not place secrets, customer data, or private operational details in public attachments.
 
-## Edit and publish without losing human work
+## Carry the request through
 
-Apply existing authorization separately to opening a PR, editing its body, sending replies and requesting reviews. A draft stays local unless publication is authorized. Permission to reply leaves a frozen body untouched.
+Asking for an outcome on a pull request asks for its ordinary steps. Do them without stopping to ask, then report what you did:
 
-Human-authored bodies, titles, and drafts remain read-only until the user authorizes editing them. An explicit request to polish an existing human-authored body supplies that authorization within its stated scope. A freeze remains binding. Do not interpret routine branch maintenance as permission to rewrite human prose.
+- **Open it, put it up for review.** Push the branch, open the PR from the template, link the issue, and request the reviewers the user or the repository names.
+- **Address the feedback.** Fix or answer every thread, push, wait for the checks on the new head, reply on each thread, refresh the parts of the body that changed, and re-request the reviewers whose look you still need. A request about one comment covers that comment.
+- **Land it, ship it, get it through.** Do all of the above for whatever is outstanding, including a failing check or a branch behind its base. Then merge the way the repository merges and finish its close-out steps.
 
-For authorized edits, work from a captured live body and preserve unrelated content. Re-fetch before writing. If another person changed it, merge your intended edits into the new version; do not overwrite their revision with the stale draft. A wholesale rewrite is appropriate only when authorized and needed to reflect the final design.
+Stop short only where the user, the repository, or a missing human decision draws the line: a draft requested as text stays local, a step the user kept stays theirs, a required approval is a person's to give. Do the rest, and say which step waits on whom.
+
+A body, title, or draft a person wrote keeps their words unless they ask for the edit; asking to polish it is asking, and routine branch maintenance is not. A fact in it that this change or a reviewer proved wrong is the exception: when the request covers getting the pull request ready, correct that fact, leave the rest, and report the edit. A freeze holds. Work from the live body and re-fetch before writing. If someone changed it meanwhile, merge your edits into their version instead of overwriting it with a stale draft.
 
 Prefer a file to shell-interpolated prose:
 
@@ -135,11 +131,11 @@ Read back the saved body after a write. Inspect rendering when available to catc
 
 ## Answering reviews
 
-When replies are authorized, give each substantive finding a clear disposition: fixed with a commit or test, no action with a reason, deferred with a concrete follow-up, or stale with evidence. A reply can cover related comments without spamming one message per sentence.
+Give each substantive finding a clear disposition: fixed with a commit or test, no action with a reason, deferred with a concrete follow-up, or stale with evidence. A reply can cover related comments without spamming one message per sentence.
 
-Preserve the exchange. Once someone has answered a reply, add a follow-up instead of editing what they answered. When sharing a finding from a private review is authorized, describe the concern and reviewed revision before explaining the fix. Leave private material out.
+Preserve the exchange. Once someone has answered a reply, add a follow-up instead of editing what they answered. When sharing a finding from a private review, describe the concern and reviewed revision before explaining the fix. Leave private material out.
 
-Explain what changed and why it addresses the concern. Credit useful catches. Take valid nits when they fit the request, but inspect automated suggestions instead of accepting them mechanically. Answer the thread and leave resolution to the reviewer unless the user or repository explicitly authorizes resolving it.
+Explain what changed and why it addresses the concern. Credit useful catches. Take valid nits when they fit the request, but inspect automated suggestions instead of accepting them mechanically. Answer the thread and leave resolution to the reviewer unless the user or repository says otherwise.
 
 Use the project voice and required attribution. Under the Nova contract, final PR comment replies end on their own final line with:
 
@@ -151,7 +147,7 @@ A generated-by footer in a PR body can stay; do not remove attribution as part o
 
 Put the disposition first, then the causal reason and supporting check. For an unresolved design choice, state the recommendation and the trade-off the reviewer is deciding. A reply should answer the original concern without requiring the reviewer to infer the answer from a commit link or an unrelated green suite.
 
-When a deploy question returns, check the owner, timing and environment against current evidence. Include the answer in the reply and update the rollout section only when authorized. At the review checkpoint in `implement`, explain any shared cause and the remedy. Keep independent regressions visible.
+When a deploy question returns, check the owner, timing and environment against current evidence. Include the answer in the reply and in the rollout section. At the review checkpoint in `implement`, explain any shared cause and the remedy. Keep independent regressions visible.
 
 ## Voice and prose cleanup
 
@@ -169,30 +165,13 @@ Use a small navigation block naming the current layer, its base, and adjacent PR
 
 Default to one PR; split only when review domains differ (a correctness fix that should land without waiting on a surface review) or when the repository keeps one migration per PR. Split by coherent review and verification boundaries. A description should clarify the chosen stack, not prescribe universal PR-size limits or force an unrelated branch restructuring. Stack mechanics belong to `git`.
 
-## Anti-Patterns
-
-| Mistake                                           | Correction                                                      |
-| ------------------------------------------------- | --------------------------------------------------------------- |
-| Paste a changelog as the explanation              | Explain the problem, behavior, and design                       |
-| Fill every heading for a small fix                | Keep only sections that help review                             |
-| Repeat old green CI against a new head            | Check which evidence remains applicable and run required checks |
-| Assume the base is `main`                         | Read the PR's actual base                                       |
-| Overwrite a human's latest edit                   | Re-read and merge only authorized changes                       |
-| Turn a limitation into unsolicited implementation | Complete authorized requirements and state real boundaries      |
-| Publish because drafting finished                 | Check the action is authorized                                  |
-| Leave rollout facts stale after a reply           | Refresh authorized sections or flag drift in the handoff        |
-
 ## Worked examples and basis
 
-Consult [worked examples](references/worked-examples.md) when choosing the shape of a small fix, explaining an asynchronous correctness boundary, or making a scoped template edit. Each example starts with its complete factual packet; the output cannot claim more than that packet establishes.
-
-The examples also link the primary guidance behind these choices. Google and GitHub describe useful engineering practices and supported formatting, not a measured universal optimum for PR length, heading count, or model output quality.
-
-The observed review corpus and public sources behind the deploy questions and the test-mutation line are in `references/evidence.md`.
+Consult [worked examples](references/worked-examples.md) when choosing the shape of a small fix, explaining an asynchronous correctness boundary, or making a scoped template edit. The observed review corpus and public sources behind the deploy questions and the test-mutation line are in `references/evidence.md`.
 
 ## What This Skill is NOT
 
 - A fixed twelve-section template or a changelog generator.
-- Permission to overwrite human prose, post messages, merge, or deploy.
+- Permission to overwrite human prose, or to merge or deploy when the request stops short of it.
 - A substitute for implementation review or validation.
 - A reason to enlarge a small change or conceal unfinished work.
