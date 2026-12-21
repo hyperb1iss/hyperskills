@@ -29,6 +29,7 @@ jobs:
           candidate=$(uv run scripts/release.py candidate)
           echo "publish=$candidate" >> "$GITHUB_OUTPUT"
       - name: Install ffmpeg for the demo-reel selftest
+        timeout-minutes: 5
         if: steps.candidate.outputs.publish == 'true'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Validate the exact release commit

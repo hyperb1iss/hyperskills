@@ -42,7 +42,7 @@ lint-yaml:
 	@echo "$(CYAN)→ Linting YAML files...$(RESET)"
 	@if ! command -v yamllint >/dev/null 2>&1; then \
 		echo "$(YELLOW)  ⚠ yamllint not installed — YAML NOT checked$(RESET)"; \
-	elif [ -z "$$($(TRACKED_YAML))" ]; then \
+	elif [ -z "$$( $(TRACKED_YAML) )" ]; then \
 		echo "$(YELLOW)  ⚠ no YAML files tracked — nothing checked$(RESET)"; \
 	elif $(TRACKED_YAML) | xargs yamllint -d relaxed; then \
 		echo "$(GREEN)  ✓ YAML valid$(RESET)"; \

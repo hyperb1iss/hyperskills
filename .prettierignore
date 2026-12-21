@@ -1,2 +1,7 @@
 # Scanner fixtures exercise exact fence indentation and prose syntax.
 skills/deslop/references/fixtures/
+
+# Eval cases are graded byte for byte, so their inputs stay as written.
+evals/cases/*/**
+!evals/cases/*/README.md
+evals/replay/prompts/

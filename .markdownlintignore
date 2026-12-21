@@ -1,0 +1,5 @@
+# Scanner fixtures and eval inputs break the rules on purpose.
+skills/deslop/references/fixtures/
+evals/cases/*/**
+!evals/cases/*/README.md
+evals/replay/prompts/
