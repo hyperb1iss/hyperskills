@@ -169,7 +169,7 @@ field() {
   printf '%s\n' "$1" | awk -F= -v k="$2" '$1 == k { sub(/^[^=]*=/, ""); print; exit }'
 }
 
-vinfo=$(probe v:0 stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,color_primaries,color_transfer,color_space,color_range,bit_rate,start_time,duration)
+vinfo=$(probe v:0 stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,color_primaries,color_transfer,color_space,color_range,bit_rate,start_pts,time_base,duration_ts)
 if [ -z "$(field "$vinfo" codec_name)" ]; then
   bail 4 video_stream "no video stream in $file"
 fi
@@ -202,27 +202,31 @@ fps=$(rate_decimal "$r_rate")
 avg_fps=$(rate_decimal "$avg_rate")
 
 # At d=0, ordinary motion starts and ends a freeze on the same frame.
-# Keep only runs with a repeated frame. A trailing hold ends with the
-# video stream, even if the audio runs longer.
-video_end=$duration
-video_duration=$(field "$vinfo" duration)
-if is_number "$video_duration"; then
-  video_end=$(awk -v d="$video_duration" -v v="$(field "$vinfo" start_time)" -v f="$(field "$finfo" start_time)" \
-    'BEGIN { printf "%.6f", d + v - f }')
-fi
+# Each freeze_end marks the first frame of the next run. Measure the
+# difference in ticks before converting to seconds, including at EOF.
 detect=$(set -o pipefail
   ffmpeg -nostdin -nostats -hide_banner -v info -i "$file" -map 0:v:0 -an \
-    -vf "blackdetect=d=0:pic_th=0.995:pix_th=0.10,freezedetect=n=-60dB:d=0,metadata=mode=print" \
-    -f null - 2>&1 | awk -F= -v total="$video_end" '
+    -vf "blackdetect=d=0:pic_th=0.995:pix_th=0.10,setpts=PTS-STARTPTS,freezedetect=n=-60dB:d=0,metadata=mode=print" \
+    -f null - 2>&1 | awk -v base="$(field "$vinfo" time_base)" -v ticks="$(field "$vinfo" duration_ts)" \
+    -v video="$(field "$vinfo" start_pts)" -v file="$(field "$finfo" start_time)" -v total="$duration" '
+    BEGIN {
+      split(base, tb, "/")
+      offset = seconds(video) - file
+      if (ticks !~ /^[0-9]+$/) ticks = (total - offset) * tb[2] / tb[1]
+    }
+    function seconds(n) { return n * tb[1] / tb[2] }
+    function hold(end) {
+      printf "freeze %.9f %.9f %.15g\n", offset + seconds(start), offset + seconds(end), seconds(end - start)
+    }
     /black_start:/ { print }
-    /frame:[0-9]+ +pts:/ { frame++ }
-    /lavfi\.freezedetect\.freeze_start=/ { first = frame; start = $NF }
-    /lavfi\.freezedetect\.freeze_duration=/ { duration = $NF }
+    /frame:[0-9]+ +pts:/ { frame++; split($0, fields, "pts:"); pts = fields[2] + 0 }
+    /lavfi\.freezedetect\.freeze_start=/ { first = frame }
     /lavfi\.freezedetect\.freeze_end=/ {
-      if (first && first != frame) print "freeze", start, $NF, duration
+      if (first && first != frame) hold(pts)
+      start = pts
       first = 0
     }
-    END { if (first) printf "freeze %s %s %.6f\n", start, total, total - start }')
+    END { if (first) hold(ticks) }')
 if [ $? -ne 0 ]; then
   bail 4 decode "ffmpeg could not decode $file"
 fi
