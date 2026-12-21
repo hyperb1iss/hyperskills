@@ -1,0 +1,9 @@
+{
+  "name": "cuestack",
+  "version": "3.6.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

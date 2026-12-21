@@ -1,0 +1,1 @@
+northgate is getting quoted way too much. their parcel NG-2291 is a 30 lb box and we quoted 41.80, that's our 20 to 30 kg price. northgate enter their weights in lb, most of our other shops use kg. can you fix it?

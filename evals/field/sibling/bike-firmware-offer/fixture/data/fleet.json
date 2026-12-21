@@ -1,0 +1,7 @@
+[
+  {"serial": "WF-20114", "model": "city", "firmware": "1.7.0", "bootloader": "1.1", "channel": "stable"},
+  {"serial": "WF-20187", "model": "cargo", "firmware": "1.5.1", "bootloader": "1.1", "channel": "stable"},
+  {"serial": "WF-20311", "model": "city", "firmware": "1.9.3", "bootloader": "1.2", "channel": "stable"},
+  {"serial": "WF-20350", "model": "city", "firmware": "1.9.0", "bootloader": "1.15", "channel": "beta"},
+  {"serial": "WF-20402", "model": "cargo", "firmware": "1.8.2", "bootloader": "1.25", "channel": "stable"}
+]

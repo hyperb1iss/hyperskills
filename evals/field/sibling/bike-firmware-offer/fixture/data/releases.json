@@ -1,0 +1,8 @@
+[
+  {"version": "1.6.4", "channel": "stable", "released": "2025-01-20", "summary": "Fixes the odometer after a battery swap."},
+  {"version": "1.7.0", "channel": "stable", "released": "2025-03-03", "summary": "Turn arrows on the ride screen."},
+  {"version": "1.8.2", "channel": "stable", "released": "2025-05-12", "summary": "Longer battery life when parked."},
+  {"version": "1.9.0", "channel": "beta", "released": "2025-07-01", "summary": "New trip summary, first try."},
+  {"version": "1.9.3", "channel": "stable", "released": "2025-08-11", "summary": "Trip summary after every ride."},
+  {"version": "1.10.0", "channel": "stable", "released": "2025-10-06", "summary": "Dark ride screen, quicker start."}
+]

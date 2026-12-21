@@ -1,0 +1,10 @@
+name: stations
+on:
+  push:
+    tags: ['v*']
+jobs:
+  send:
+    runs-on: [self-hosted, uplink]
+    steps:
+      - uses: actions/checkout@v5
+      - run: uplink send --all .

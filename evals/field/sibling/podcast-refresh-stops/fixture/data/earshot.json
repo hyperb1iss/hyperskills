@@ -1,0 +1,12 @@
+{
+  "shows": [
+    { "id": "allotment-hour", "title": "Allotment Hour", "feed": "https://allotmenthour.example/feed.json", "cover": "https://allotmenthour.example/cover.png", "stats": "https://allotmenthour.example/plays.json", "plays": 18220, "episodes": [{ "id": "ah-61", "title": "Slugs", "published": "2025-06-02" }] },
+    { "id": "harbour-lights", "title": "Harbour Lights", "feed": "https://feeds.harbourlights.example/feed.json", "cover": "https://feeds.harbourlights.example/cover.png", "stats": "https://feeds.harbourlights.example/plays.json", "plays": 9110, "episodes": [{ "id": "hl-12", "title": "The last keeper", "published": "2025-04-18" }] },
+    { "id": "night-buses", "title": "Night Buses", "feed": "https://nightbuses.example/feed.json", "cover": "https://nightbuses.example/cover.png", "stats": "https://nightbuses.example/plays.json", "plays": 40377, "episodes": [] },
+    { "id": "zinc", "title": "Zinc", "feed": "https://zinc.example/podcast/feed.json", "cover": "https://zinc.example/podcast/cover.png", "stats": "https://zinc.example/podcast/plays.json", "plays": 1204, "episodes": [{ "id": "z-3", "title": "Roofs", "published": "2025-05-30" }] }
+  ],
+  "subscribers": [
+    { "email": "ruta@example.net", "mailed": "2025-06-06" },
+    { "email": "col@example.org", "mailed": "2025-06-06" }
+  ]
+}

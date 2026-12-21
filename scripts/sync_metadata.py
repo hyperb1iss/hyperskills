@@ -49,9 +49,8 @@ def source_files(root: Path) -> list[str]:
 
 # Evaluation cases hold whole fixture trees. Listing every file would make the
 # tree, which is loaded with the contributor guide, mostly fixtures, so a
-# directory this many levels below the root is one line with a file count.
-SUMMARIZED_ROOT = ("evals", "cases")
-SUMMARIZED_DEPTH = 2
+# directory this many levels below each root is one line with a file count.
+SUMMARIZED = {("evals", "cases"): 2, ("evals", "field"): 1}
 
 
 def count_files(node: dict) -> int:
@@ -71,8 +70,8 @@ def render_tree(files: list[str]) -> str:
             last = index == len(node) - 1
             branch = prefix + ("└── " if last else "├── ") + name
             here = (*path, name)
-            below = len(here) - len(SUMMARIZED_ROOT)
-            if children and here[: len(SUMMARIZED_ROOT)] == SUMMARIZED_ROOT and below >= SUMMARIZED_DEPTH:
+            depth = SUMMARIZED.get(here[:2])
+            if children and depth is not None and len(here) - 2 >= depth:
                 total = count_files(children)
                 lines.append(f"{branch}/ ({total} file{'' if total == 1 else 's'})")
                 continue

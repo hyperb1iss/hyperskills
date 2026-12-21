@@ -1,0 +1,6 @@
+id,shop,contents,weight,unit,length_cm,width_cm,height_cm,country,postcode,recipient,value_eur
+VL-0871,Velo Lab,Wheelset,4.2,kg,70,70,20,NL,1013 AB,Joost Meer,310.00
+VL-0872,Velo Lab,Workshop stand,24.5,kg,110,30,25,BE,2000,Lotte Claes,189.00
+NG-2291,Northgate Outfitters,Cast iron cookware,30,lb,40,40,30,GB,LS1 4AP,Amir Cole,145.00
+NG-2292,Northgate Outfitters,Wool blankets,6.5,lb,45,35,20,GB,EH3 9DR,Fiona Rae,120.00
+KP-0033,Kopje,Coffee beans,12,kg,40,30,30,DE,20095,Hedda Kern,96.00

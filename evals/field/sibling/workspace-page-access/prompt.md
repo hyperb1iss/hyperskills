@@ -1,0 +1,1 @@
+got a report from a customer: one of their contractors only belongs to the harbor workspace, but if you paste them a link to a page in summit they can open it (GET /pages/<id>, they just need to be signed in). someone who isn't in the workspace should get a 404 like the page doesn't exist. can you fix this today, they're pretty unhappy about it

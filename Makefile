@@ -257,3 +257,4 @@ test-eval-cases:
 	@python3 evals/cases/prose/preserve/test_preserve.py
 	@python3 evals/cases/review/test_review.py
 	@python3 evals/replay/test_replay.py
+	@python3 evals/field/test_run.py

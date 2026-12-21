@@ -1,0 +1,8 @@
+{
+  "name": "paperwell-access",
+  "version": "1.9.2",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node src/main.js", "test": "node --test" }
+}

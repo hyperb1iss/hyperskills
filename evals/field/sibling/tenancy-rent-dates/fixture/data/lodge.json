@@ -1,0 +1,13 @@
+{
+  "properties": [
+    { "id": "p-11", "address": "14 Quay Street", "boilerSeen": "2025-06-18" },
+    { "id": "p-12", "address": "2 Mill Lane", "boilerSeen": "2025-05-06" },
+    { "id": "p-13", "address": "9a Tanner Row", "boilerSeen": "2025-06-02" }
+  ],
+  "tenancies": [
+    { "id": "t-197", "property": "p-12", "tenant": "R. Osei", "began": "2023-09-15", "ended": null, "rent": 910 },
+    { "id": "t-208", "property": "p-11", "tenant": "H. Kessler", "began": "2025-01-31", "ended": null, "rent": 1040 },
+    { "id": "t-181", "property": "p-13", "tenant": "M. Dunne", "began": "2022-04-01", "ended": "2025-05-20", "rent": 780 }
+  ],
+  "insurance": { "waitMonths": 2 }
+}

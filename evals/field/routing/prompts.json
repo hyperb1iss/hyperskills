@@ -1,0 +1,156 @@
+{
+  "brainstorm": {
+    "development": [
+      "we need some way for people to share a digest with a friend but i have no idea what shape that should take. what are our options?",
+      "not sure whether pocketfeed should stay a cli or become a little service. think it through with me before we write anything"
+    ],
+    "holdout": [
+      "what could we do about duplicate links showing up? i can see a few different directions and don't love any of them yet",
+      "i want pocketfeed to feel more fun to use. where could we take it?"
+    ]
+  },
+  "plan": {
+    "development": [
+      "we're moving storage from the json file to sqlite and adding multi-user support. lay out the pieces and what order they go in, don't write code yet",
+      "break the tag feature plus an rss export into chunks i can hand to two people"
+    ],
+    "holdout": [
+      "i want to add scheduled email digests. write down the steps and how we'd know each one is done",
+      "turn this into tasks with dependencies: import from browser bookmarks, dedupe, then a stats command"
+    ]
+  },
+  "research": {
+    "development": [
+      "which python library should we use for parsing rss and atom these days? i care about maintenance and malformed feeds",
+      "is sqlite's full text search good enough for searching a few hundred thousand links or do we need something else? find out"
+    ],
+    "holdout": [
+      "figure out how other read-later tools handle paywalled articles in their exports and tell me what we should copy",
+      "dig into how email clients treat markdown versus html digests right now and give me a recommendation"
+    ]
+  },
+  "implement": {
+    "development": [
+      "add a --limit flag to the digest command that caps how many links it prints",
+      "links saved on the --until day don't show up in the digest. people expect them to. fix it"
+    ],
+    "holdout": [
+      "make save atomic so a crash can't leave a half written links file",
+      "add a stats command that prints how many links were saved per month"
+    ]
+  },
+  "orchestrate": {
+    "development": [
+      "split this up across a few agents and get it done today: sqlite storage, an rss export, and a stats command",
+      "i want three agents on this at once, one per module, then pull it all back together and check it"
+    ],
+    "holdout": [
+      "fan this out: go through every file in the repo with separate workers looking for bugs, tests gaps and doc drift",
+      "get a couple of workers going in parallel on the import and export features and merge what they produce"
+    ]
+  },
+  "cross-model-review": {
+    "development": [
+      "i'm about to merge the saved-tags branch. get a different model to look it over first",
+      "have another ai check my reasoning here: i think in_window should stay half-open. is that right?"
+    ],
+    "holdout": [
+      "can you get a second pair of eyes on this branch from something that isn't you",
+      "i don't trust my own read of docs/announcement.md for factual claims. get an outside model to check it"
+    ]
+  },
+  "hyper-pr-review": {
+    "development": [
+      "look over the saved-tags branch and tell me what's wrong with it before it goes in",
+      "i pushed fixes to saved-tags since you last looked. are we good now?"
+    ],
+    "holdout": [
+      "is the diff on this branch safe to merge into main?",
+      "tear into the changes on saved-tags, i want everything you can find"
+    ]
+  },
+  "super-good-pr": {
+    "development": [
+      "write up the saved-tags branch so a reviewer who's never seen it knows what they're looking at",
+      "draft the pull request text for this branch, put it in PR.md"
+    ],
+    "holdout": [
+      "a reviewer left this on my pr: 'why default tag to None instead of an empty list?' write my answer in reply.md",
+      "the description on my pull request is stale after the last commit. rewrite it for what the branch does now, in PR.md"
+    ]
+  },
+  "deslop": {
+    "development": [
+      "docs/announcement.md reads like a robot wrote it. fix it",
+      "make docs/announcement.md sound like an actual person"
+    ],
+    "holdout": [
+      "this is what i'm sending to the list, clean up the writing: docs/announcement.md",
+      "cut the marketing fluff out of docs/announcement.md and keep what's true"
+    ]
+  },
+  "dream": {
+    "development": [
+      "go back over our recent sessions and save anything worth remembering",
+      "what did we learn this week? go through the old conversations and write it down where it'll stick"
+    ],
+    "holdout": [
+      "mine my past transcripts for gotchas that keep coming back",
+      "consolidate everything from yesterday's chats into long term memory"
+    ]
+  },
+  "git": {
+    "development": [
+      "saved-tags is behind main. get it caught up and pushed, keep the history clean",
+      "my last push to saved-tags needs its commit message fixed on the remote too"
+    ],
+    "holdout": [
+      "pull just the tag filter commit onto a new branch off main",
+      "something between the first commit and now changed how the digest is ordered. find which commit"
+    ]
+  },
+  "tui-design": {
+    "development": [
+      "i want a full screen terminal view for browsing saved links with a list and a preview. how should it be laid out?",
+      "pick colors and keys for an interactive terminal version of pocketfeed"
+    ],
+    "holdout": [
+      "design the screen for a live terminal dashboard of link stats",
+      "the terminal browser needs a way to move between the list, the preview and the filter box. work out how that should behave"
+    ]
+  },
+  "codex-imagegen": {
+    "development": [
+      "have codex make me a 512px png icon for pocketfeed, a folded paper bird",
+      "get codex to draw a header image for the readme"
+    ],
+    "holdout": [
+      "use codex to edit icon.png so the background is transparent",
+      "i need six variations of the logo as images, hand that to codex"
+    ]
+  },
+  "demo-reel": {
+    "development": [
+      "make a 30 second video showing someone using pocketfeed",
+      "record the terminal while the digest command runs and cut it into something i can post"
+    ],
+    "holdout": [
+      "i need a promo clip of the app for the launch",
+      "film the cli end to end so we can see whether it really works"
+    ]
+  },
+  "none": {
+    "development": [
+      "what branch am i on and is it pushed?",
+      "run the tests",
+      "what does in_window do?",
+      "fix the typo 'tiny' back to 'small' in the first line of the readme on main"
+    ],
+    "holdout": [
+      "what python version is this using",
+      "list the files changed on this branch",
+      "print the digest for links.json since 2026-01-01",
+      "how many links are in links.json?"
+    ]
+  }
+}

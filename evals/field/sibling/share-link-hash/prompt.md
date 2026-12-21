@@ -1,0 +1,1 @@
+links in the share emails don't work when the file has a # in its name. somebody shared "Invoice #204.pdf" from acme and everyone who got the mail lands on "no such file", but the file is there if you go through the folder page. can you fix that?

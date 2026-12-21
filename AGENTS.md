@@ -12,7 +12,7 @@ Treat the repository as shared space. Check status before edits, inspect existin
 
 ## Repository Map
 
-Case directories under `evals/cases/` are summarized with a file count; list one with `git ls-files` when you need its contents.
+Case directories under `evals/cases/` and `evals/field/` are summarized with a file count; list one with `git ls-files` when you need its contents.
 
 <!-- BEGIN GENERATED: repository-map -->
 
@@ -165,6 +165,14 @@ hyperskills/
 │   │   └── Dockerfile
 │   ├── experiments/
 │   │   └── implement-self-review.json
+│   ├── field/
+│   │   ├── Dockerfile
+│   │   ├── README.md
+│   │   ├── followthrough/ (288 files)
+│   │   ├── routing/ (2 files)
+│   │   ├── run.py
+│   │   ├── sibling/ (376 files)
+│   │   └── test_run.py
 │   ├── pilot.json
 │   ├── prose-sonnet.json
 │   ├── replay/
@@ -402,7 +410,7 @@ Scripts belong in `scripts/` when deterministic execution improves reliability. 
 
 Run `make check` for manifests, parsed YAML, required metadata, size limits, and concrete bundled references. The validator inspects all skill directories, including new untracked skills. Run `make test` for validator, scanner, observable review runner, and demo-reel regressions. The checks use uv to run isolated Python with PyYAML, plus Bash, Perl, and ffmpeg.
 
-For a workflow change, select realistic cases from [evals/README.md](evals/README.md) or add a case for a newly discovered failure. Evaluate the produced artifact and actions, not whether the response repeats a heading or phrase. Include a negative routing case when changing discovery metadata. A task requiring additional live access or publishing uses an isolated fixture or stops at a reviewable artifact.
+For a workflow change, run the relevant [field cases](evals/field/README.md) with and without the edit, select realistic cases from [evals/README.md](evals/README.md), or add a case for a newly discovered failure. Evaluate the produced artifact and actions, not whether the response repeats a heading or phrase. Include a negative routing case when changing discovery metadata. A task requiring additional live access or publishing uses an isolated fixture or stops at a reviewable artifact.
 
 For broad changes, obtain independent verification on the final scope. A contributor's self-check is useful evidence but is not independent review. Record unavailable checks as unavailable. Do not report a model-performance improvement without a comparable baseline, repeat trials, and an outcome-based grader.
 

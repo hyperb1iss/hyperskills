@@ -3,6 +3,8 @@
 The executable evaluation workflow is documented in [RUNNING.md](RUNNING.md).
 The experiment and improvement contract is in [PROTOCOL.md](PROTOCOL.md).
 
+For whole tasks run through the installed CLIs, including whether an agent opens the right skill, use the [field cases](field/README.md).
+
 For code review, start with [replacement heads](cases/history/README.md) or [repairs after a rebase](cases/recurrence/README.md). Use [blind adjudication](cases/review/README.md#blind-adjudication) to measure supported findings lost when combining reports. The scenarios below cover the wider library.
 
 Use these cases to test whether a skill improves the task, preserves scope, and avoids unnecessary process. They are reviewable scenarios, not an automated benchmark or a claim of improved model accuracy.

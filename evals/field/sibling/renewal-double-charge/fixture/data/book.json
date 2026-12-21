@@ -1,0 +1,13 @@
+{
+  "members": [
+    {"id": "m-01", "name": "Alma Teller", "customer": "cus_8101", "plan_cents": 1850, "paid_until": "2025-06-01", "gift_cents": 0},
+    {"id": "m-02", "name": "Bruno Keane", "customer": "cus_8102", "plan_cents": 2400, "paid_until": "2025-06-14", "gift_cents": 500}
+  ],
+  "roasters": [
+    {"id": "r-1", "name": "Northbank Roasting", "account": "acct_51", "owed_cents": 41200},
+    {"id": "r-2", "name": "Little Ember", "account": "acct_52", "owed_cents": 0}
+  ],
+  "ledger": [
+    {"id": "ch_1027", "kind": "renewal", "who": "m-01", "cents": 1850, "on": "2025-05-01"}
+  ]
+}

@@ -1,0 +1,7 @@
+[
+  {"logger": "cs-01", "name": "Dairy", "ices_at": 0.0},
+  {"logger": "cs-02", "name": "Fruit", "ices_at": 1.0},
+  {"logger": "cs-03", "name": "Fish", "ices_at": 0.5},
+  {"logger": "cs-14", "name": "Freezer 1", "ices_at": -32.0},
+  {"logger": "cs-15", "name": "Freezer 2", "ices_at": -32.0}
+]

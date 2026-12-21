@@ -1,0 +1,1 @@
+removing a reported message has hardly ever worked since we went live on monday. mostly it fails with "no such message", and this morning it took down somebody else's message instead, which is worse. example: report r-77 is about message 1384729105566801921 but commons' log says we asked them to remove 1384729105566802000. can you find out what's going on and fix it?

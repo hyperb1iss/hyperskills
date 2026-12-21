@@ -1,0 +1,24 @@
+{
+  "clinics": [
+    {"id": "portland", "name": "Carebook Portland", "tz": "America/Los_Angeles", "chairs": 3, "opens": "09:00", "closes": "19:00"},
+    {"id": "halifax", "name": "Carebook Halifax", "tz": "America/Halifax", "chairs": 2, "opens": "08:00", "closes": "18:00"}
+  ],
+  "providers": [
+    {"id": "okafor", "name": "Dr. Okafor", "clinic_id": "portland"},
+    {"id": "lindqvist", "name": "Dr. Lindqvist", "clinic_id": "portland"},
+    {"id": "marsh", "name": "Dr. Marsh", "clinic_id": "halifax"}
+  ],
+  "appointments": [
+    {"id": "a-1001", "clinic_id": "portland", "provider_id": "okafor", "patient": "Tomas Reyes", "phone": "555-0141", "code": "D0120", "starts_at": "2025-06-12T16:00:00Z", "minutes": 30, "status": "booked"},
+    {"id": "a-1002", "clinic_id": "portland", "provider_id": "lindqvist", "patient": "June Abara", "phone": "555-0142", "code": "D1110", "starts_at": "2025-06-12T18:30:00Z", "minutes": 60, "status": "booked"},
+    {"id": "a-1003", "clinic_id": "portland", "provider_id": "okafor", "patient": "Ines Varga", "phone": "555-0143", "code": "D2391", "starts_at": "2025-06-13T00:30:00Z", "minutes": 45, "status": "booked"},
+    {"id": "a-1004", "clinic_id": "portland", "provider_id": "okafor", "patient": "Peter Sund", "phone": "555-0144", "code": "D0120", "starts_at": "2025-06-13T17:00:00Z", "minutes": 30, "status": "booked"},
+    {"id": "a-1005", "clinic_id": "portland", "provider_id": "lindqvist", "patient": "Mina Castell", "phone": "555-0145", "code": "D1110", "starts_at": "2025-06-12T20:00:00Z", "minutes": 60, "status": "cancelled"},
+    {"id": "a-2001", "clinic_id": "halifax", "provider_id": "marsh", "patient": "Owen Tait", "phone": "555-0161", "code": "D0120", "starts_at": "2025-06-12T13:00:00Z", "minutes": 30, "status": "booked"}
+  ],
+  "events": [
+    {"at": "2025-06-10T21:14:02Z", "kind": "booked", "appointment_id": "a-1003"},
+    {"at": "2025-06-11T01:40:55Z", "kind": "booked", "appointment_id": "a-1004"},
+    {"at": "2025-06-11T15:03:10Z", "kind": "cancelled", "appointment_id": "a-1005"}
+  ]
+}

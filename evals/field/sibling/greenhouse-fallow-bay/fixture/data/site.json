@@ -1,0 +1,11 @@
+{
+  "defaults": { "minutes": 12, "feed": 2.5, "heatBelow": 5 },
+  "dryBelow": 15,
+  "bays": [
+    { "id": "bay-1", "crop": "tomato", "start": "05:30", "minutes": 20, "feed": 3, "heatBelow": 12 },
+    { "id": "bay-2", "crop": "cucumber", "start": "05:50", "minutes": 25, "heatBelow": 14 },
+    { "id": "bay-3", "crop": "lettuce", "start": "06:15", "feed": 1.5 },
+    { "id": "bay-4", "crop": null, "start": "06:30", "minutes": 0 },
+    { "id": "bay-5", "crop": "chard", "start": "06:45", "minutes": null }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "probes": {
+    "bay-1": { "air": 15.2, "moisture": 41 },
+    "bay-2": { "air": 13.1, "moisture": 38 },
+    "bay-3": { "air": 9.4, "moisture": 12 },
+    "bay-4": { "air": 8.8, "moisture": 63 },
+    "bay-5": { "air": null, "moisture": null }
+  },
+  "meters": {
+    "bay-1": { "pulses": 1840, "litresPerPulse": 0.52 },
+    "bay-2": { "pulses": 2105, "litresPerPulse": 0.49 },
+    "bay-3": { "pulses": 990, "litresPerPulse": 0 },
+    "bay-4": { "pulses": 1010, "litresPerPulse": 0.5 },
+    "bay-5": { "pulses": 870, "litresPerPulse": 0.51 }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "people": [
+    { "id": "mara", "name": "Mara Oduya", "admin": true },
+    { "id": "jonas", "name": "Jonas Feld" },
+    { "id": "priya", "name": "Priya Sand" },
+    { "id": "wim", "name": "Wim Daal" }
+  ],
+  "teams": [
+    { "id": "finance", "name": "Finance", "members": ["jonas", "priya"] },
+    { "id": "studio", "name": "Studio", "members": ["wim", "jonas"] }
+  ],
+  "folders": [
+    { "id": "ledgers", "name": "Ledgers", "parent": null, "teams": ["finance"] },
+    { "id": "ledgers-2025", "name": "2025", "parent": "ledgers", "teams": [] },
+    { "id": "payroll", "name": "Payroll", "parent": "ledgers-2025", "teams": [] },
+    { "id": "sketches", "name": "Sketches", "parent": null, "teams": ["studio"] }
+  ]
+}
