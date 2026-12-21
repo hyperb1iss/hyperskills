@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.13.5
+
+- implement treats a reported bug as one sighting of a mistake and fixes every place that shares it, instead of naming the copies and asking. On eight held-out cases it passed 46 of 48 trials, against 17 for the previous text.
+- super-good-pr says what opening, reworking or landing a pull request already covers and the few places to stop, so an agent no longer waits for permission to post the replies it was asked for. It passed 60 of 64 held-out trials, against 35. Agents now reword more of an author's description than a correction needs.
+- Nine skill descriptions are written as the requests they answer. Claude Code opened the right skill in 58 of 72 held-out trials, against 31. Codex 0.176 and later hide descriptions by default, and the README shows the setting that restores them.
+- Reviews follow a broken guarantee across revisions, and a third review round becomes a checkpoint for what earlier rounds missed. Design and review skills ask whether a situation has to exist before asking who owns it.
+- deslop edits for a reader without the writer's context and compares a revision with its source for lost or invented facts.
+- git and super-good-pr use GitHub's native stacks and image uploads, and a new script checks what a stack merge will land. orchestrate gains a reference on coordinating with peer agents who share a change.
+- demo-reel's verifier catches freezes shorter than half a second.
+- git and super-good-pr are short enough to survive a compaction in Claude Code, which keeps 20,000 characters of a skill, and make check enforces the limit.
+- evals/field runs whole tasks through the installed Claude Code and Codex CLIs. New review suites cover paired pull requests, replacement heads and rebases. The READMEs record each result with its limits, including the runs that showed no effect.
+
 ## 3.13.4
 
 - implement now says a bug fix ships its regression test: one that fails on the unfixed code and passes on the fix. On ten held-out replays of real fix commits, the share of trials shipping such a test rose from 5 of 20 to 14 of 20 with correctness unchanged. Its self-review table also names a record the request says to skip, so a deliberate skip still leaves a trace.
