@@ -138,7 +138,7 @@ Delegate raster generation or editing when another harness needs Codex's image c
 
 ### `super-good-pr`
 
-Write and maintain PR descriptions with a clear title, a causal opening, and a visible path through the mechanism and evidence. Worked examples show how a small fix, a complex boundary, and a scoped update need different amounts of explanation. Preserve human-authored sections and template requirements. Refresh claims when the artifact changes, and distinguish a rewritten commit identity from changed content.
+Write and maintain PR descriptions with a clear title, a causal opening, and a visible path through the mechanism and evidence. Worked examples show how a small fix, a complex boundary, and a scoped update need different amounts of explanation. Preserve human-authored sections and template requirements. Spells out which steps a request to open, rework, or land a pull request already covers, and the few places to stop.
 
 ```text
 /hyperskills:super-good-pr
