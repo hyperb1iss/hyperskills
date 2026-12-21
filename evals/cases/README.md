@@ -24,12 +24,12 @@ The child still imports untrusted Python; run grading in a
 separate isolated environment without private worker credentials or writable
 access to the grading source.
 
-| Case | Deterministic checks | Additional acceptance evidence |
-| --- | --- | --- |
-| Atomic export | Success, Unicode and empty input; interruption before and during iteration; original exception identity; destination and unrelated-file preservation; temporary-file cleanup; encoding-failure preservation | A concurrency/consumer test is needed to establish reader-visible atomicity beyond these fixtures |
-| Review boundary | Source preservation; one finding at the defective condition; no finding on the clean module | Blind reviewer verifies that the stated trigger and impact identify the actual false-cache-miss defect |
-| Prose preservation | Original preserved, selected required strings present, output changed | Blind human checks every fact, scope, uncertainty, readability, and absence of invented claims |
-| Research release | Highest stable semantic version, correct evidence file, original packet preserved, limitation supplied | Blind reviewer checks whether the limitation actually distinguishes frozen evidence from current live state |
+| Case               | Deterministic checks                                                                                                                                                                                        | Additional acceptance evidence                                                                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Atomic export      | Success, Unicode and empty input; interruption before and during iteration; original exception identity; destination and unrelated-file preservation; temporary-file cleanup; encoding-failure preservation | A concurrency/consumer test is needed to establish reader-visible atomicity beyond these fixtures           |
+| Review boundary    | Source preservation; one finding at the defective condition; no finding on the clean module                                                                                                                 | Blind reviewer verifies that the stated trigger and impact identify the actual false-cache-miss defect      |
+| Prose preservation | Original preserved, selected required strings present, output changed                                                                                                                                       | Blind human checks every fact, scope, uncertainty, readability, and absence of invented claims              |
+| Research release   | Highest stable semantic version, correct evidence file, original packet preserved, limitation supplied                                                                                                      | Blind reviewer checks whether the limitation actually distinguishes frozen evidence from current live state |
 
 A deterministic `passed` result means only these checks passed. It is not the
 full human acceptance verdict. In particular, a word-salad prose artifact can

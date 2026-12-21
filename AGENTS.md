@@ -28,6 +28,7 @@ hyperskills/
 │       └── release.yml
 ├── .gitignore
 ├── .markdownlint.json
+├── .markdownlintignore
 ├── .prettierignore
 ├── .prettierrc
 ├── AGENTS.md
