@@ -44,6 +44,17 @@ npx skills add hyperb1iss/hyperskills --skill implement
 
 Use the installer's supported agent selection to choose your host. Check its current help rather than assuming every host has the same skill directory or invocation syntax.
 
+### Codex
+
+Codex 0.176 and later list installed skills by name and file path and leave their descriptions out. Codex then has to guess from the name, and it often skips the skill. Add this to `~/.codex/config.toml` to put the descriptions back:
+
+```toml
+[features]
+omit_skill_descriptions = false
+```
+
+On 56 ordinary requests that each belong to one of these skills, Codex 0.179 opened the right one 32 times without descriptions and 54 times with them ([method and limits](evals/field/README.md#routing)).
+
 ### Local development
 
 ```bash

@@ -1,6 +1,6 @@
 ---
 name: research
-description: Use this skill when gathering and evaluating evidence for a technical decision, SOTA analysis, or codebase investigation. Activates on mentions of research, investigate, evaluate options, what's the best, compare alternatives, state of the art, deep dive, explore the landscape, or find out how.
+description: "Use this skill when the answer depends on evidence outside the repository: which library, tool or approach to use, whether something scales or is still maintained, how alternatives compare, current versions, state of the art, or a deep dive. Covers primary sources, volatile claims, and saying what the evidence does not settle."
 ---
 
 # Evidence-Driven Research

@@ -1,6 +1,6 @@
 ---
 name: deslop
-description: Use this skill when editing prose for a human reader, removing formulaic AI writing patterns, or making a dense report readable for someone who lacks the writer's context. Activates on mentions of deslop, unslop, humanize, remove AI tells, AI slop, sounds like AI, reads like ChatGPT, em dashes, clean up this prose, make this sound human, too dense, hard to follow, write for a cold reader, or slop check. PR bodies and replies use super-good-pr for structure; interactive chat follows the project register.
+description: "Use this skill when prose a person will read sounds like a robot or AI wrote it, is too dense or hard to follow, or assumes context its reader lacks: docs, messages, announcements, reports, release notes, handoffs. Also answers deslop, unslop, humanize, make this sound human, clean up this prose, and slop check. PR bodies and replies use super-good-pr for structure; interactive chat follows the project register."
 ---
 
 # Deslop

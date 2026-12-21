@@ -1,6 +1,6 @@
 ---
 name: git
-description: Use this skill for complex git operations including rebases, merge conflict resolution, cherry-picking, branch management, PR branch upkeep, or repository archaeology. Activates on mentions of git rebase, merge conflict, cherry-pick, git history, branch cleanup, git bisect, worktree, force push, force-with-lease, PR branch, stacked PR, squash-merge, lease, shared repo, or complex git operations.
+description: "Use this skill before any git operation that rewrites, moves or publishes existing commits: catching a branch up with main, changing something already pushed, rebase, squash, force push, merge conflicts, cherry-pick, bisect, stacked PRs, worktrees, branch cleanup, or recovering lost work. Covers pinned leases, shared checkouts, and proof after a rewrite. Skip it for status, a plain commit, or an ordinary push."
 ---
 
 # Git Operations

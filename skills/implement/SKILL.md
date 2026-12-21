@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Use this skill when writing code, building features, fixing bugs, refactoring, or performing multi-step implementation work. Activates on mentions of implement, build this, code this, start coding, fix this bug, refactor, make changes, develop this feature, coding task, write the code, or start building.
+description: "Use this skill before the first edit whenever a request changes what code does, however small it looks: add a flag or feature, fix a bug, refactor, or build something. Covers fixing every place that shares a bug, the regression test, keeping the design accountable, and the defects reviewers find most. Skip it for typos, questions, and running existing commands."
 ---
 
 # Implementation

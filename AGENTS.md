@@ -392,13 +392,15 @@ Every skill directory contains `SKILL.md` with valid YAML frontmatter:
 ```yaml
 ---
 name: skill-name
-description: Use this skill when a specific workflow needs its specialized guidance. Activates on concrete task language.
+description: Use this skill before catching a branch up with main, changing something already pushed, or recovering lost work. Skip it for status or a plain commit.
 ---
 ```
 
-The name matches its directory, uses lowercase letters, digits, and single hyphens, and is at most 64 characters. The description is a nonempty string of at most 1,024 characters. Describe the capability and realistic triggers; add exclusions when they prevent likely misrouting. Keyword counts are not a quality measure.
+The name matches its directory, uses lowercase letters, digits, and single hyphens, and is at most 64 characters. The description is a nonempty string of at most 1,024 characters. Say which requests it answers in the words a user would type, then say when to skip it. Descriptions rewritten that way were opened far more often than lists of trigger phrases, with no extra false opens ([routing results](evals/field/README.md#routing)). Keyword counts are not a quality measure.
 
-Keep the entrypoint as short as the task permits. Under 5,000 words is the repository ceiling, not a target. Put conditional detail in `references/` as soon as it helps retrieval. Link each supporting file where it becomes useful. A self-contained skill needs no reference directory.
+Hosts show descriptions differently, so check the current one before relying on them. Codex 0.176 and later list skills by name and path only unless its `omit_skill_descriptions` feature is turned off. A name has to make sense by itself.
+
+Keep the entrypoint as short as the task permits. Under 5,000 words is the repository ceiling, not a target. `make check` also rejects a body longer than 19,800 characters, because Claude Code brings an invoked skill back after a compaction cut at 20,000 characters and everything past the cut is gone for the rest of the task. Prettier pads table cells to the widest one, so a single long cell costs its length on every row. Put conditional detail in `references/` as soon as it helps retrieval. Link each supporting file where it becomes useful. A self-contained skill needs no reference directory.
 
 Write imperative guidance for the non-obvious moves. Use tables for comparisons and decisions, prose for connected reasoning, and examples for fragile mechanics. Include relevant anti-patterns and a clear scope boundary, conventionally titled "What This Skill is NOT". Graphviz `dot` is the default for internal workflow diagrams; choose a diagram only when it explains something prose cannot efficiently show.
 

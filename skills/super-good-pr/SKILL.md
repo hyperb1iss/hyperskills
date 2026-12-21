@@ -1,6 +1,6 @@
 ---
 name: super-good-pr
-description: Use this skill when writing or maintaining a pull request description or responding to review feedback. Activates on mentions of write a PR, PR description, draft a PR, open a pull request, polish this PR, make this PR good, banger PR, PR body, refresh the PR body, review reply, or describe these changes.
+description: "Use this skill before writing or changing anything on a pull request: open one, describe a branch for reviewers, refresh a PR body, answer review comments, send it back to reviewers, or land an approved PR. Covers the title and body, evidence, rollout answers, replies, and which steps a request already covers. To judge the code itself use hyper-pr-review."
 ---
 
 # Super Good PR Descriptions
