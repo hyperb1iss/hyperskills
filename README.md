@@ -98,7 +98,7 @@ Turn requirements into dependency-aware tasks with observable completion criteri
 
 ### `implement`
 
-Make a focused change and verify the behavior where another component consumes it. Covers error diagnosis, shared-workspace ownership, meaningful test receipts, compatibility, and recovery. Verification grows with the uncertainty and consequences of the change.
+Make a focused change and verify the behavior where another component consumes it. A reported bug is treated as one sighting of a mistake, so the fix covers every place that makes it. Also covers regression tests, design pressure, the defects reviewers find most, and what to do when review rounds pile up.
 
 ```text
 /hyperskills:implement
