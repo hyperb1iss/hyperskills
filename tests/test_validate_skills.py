@@ -90,6 +90,17 @@ class ValidatorTests(unittest.TestCase):
             any("escapes" in item for item in validator.validate(self.root)[1])
         )
 
+    def test_body_must_survive_reattachment(self):
+        limit = validator.REATTACHED_CHARS
+        self.skill(body="x" * limit)
+        self.assertEqual(validator.validate(self.root), (1, []))
+        self.skill(body="x" * (limit + 1))
+        _, errors = validator.validate(self.root)
+        self.assertEqual(len(errors), 1)
+        self.assertIn(f"{limit + 1} characters", errors[0])
+        self.skill(body="x" * (limit - 1) + "\N{PURPLE HEART}")
+        self.assertIn(f"{limit + 1} characters", validator.validate(self.root)[1][0])
+
     def test_invalid_manifest(self):
         self.skill()
         (self.root / ".claude-plugin" / "plugin.json").write_text("{broken")
