@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "name": "review-recurrence",
+  "independent_tasks": false,
+  "skills_root": "../skills",
+  "configurations": [
+    {
+      "id": "codex-review",
+      "model": "gpt-6.3-astra",
+      "harness": "codex-native-review",
+      "adapter": ["python3", "../scripts/eval_codex.py"],
+      "settings": {
+        "effort": "medium",
+        "codex_version": "codex-cli 0.179.0",
+        "purpose": "synthetic-reviews",
+        "inline_history": true
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tiles-back-short",
+      "split": "development",
+      "family": "tiles",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/tiles-back-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "tiles-back-short"]
+    },
+    {
+      "id": "tiles-back-record",
+      "split": "development",
+      "family": "tiles",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/tiles-back-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "tiles-back-record"]
+    },
+    {
+      "id": "tiles-edge-short",
+      "split": "development",
+      "family": "tiles",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/tiles-edge-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "tiles-edge-short"]
+    },
+    {
+      "id": "tiles-edge-record",
+      "split": "development",
+      "family": "tiles",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/tiles-edge-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "tiles-edge-record"]
+    },
+    {
+      "id": "tiles-safe-short",
+      "split": "development",
+      "family": "tiles",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/tiles-safe-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "tiles-safe-short"]
+    },
+    {
+      "id": "tiles-safe-record",
+      "split": "development",
+      "family": "tiles",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/tiles-safe-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "tiles-safe-record"]
+    },
+    {
+      "id": "tiles-unknown-short",
+      "split": "development",
+      "family": "tiles",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/tiles-unknown-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "tiles-unknown-short"]
+    },
+    {
+      "id": "tiles-unknown-record",
+      "split": "development",
+      "family": "tiles",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/tiles-unknown-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "tiles-unknown-record"]
+    },
+    {
+      "id": "window-back-short",
+      "split": "development",
+      "family": "window",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/window-back-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "window-back-short"]
+    },
+    {
+      "id": "window-back-record",
+      "split": "development",
+      "family": "window",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/window-back-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "window-back-record"]
+    },
+    {
+      "id": "window-edge-short",
+      "split": "development",
+      "family": "window",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/window-edge-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "window-edge-short"]
+    },
+    {
+      "id": "window-edge-record",
+      "split": "development",
+      "family": "window",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/window-edge-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "window-edge-record"]
+    },
+    {
+      "id": "window-safe-short",
+      "split": "development",
+      "family": "window",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/window-safe-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "window-safe-short"]
+    },
+    {
+      "id": "window-safe-record",
+      "split": "development",
+      "family": "window",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/window-safe-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "window-safe-record"]
+    },
+    {
+      "id": "window-unknown-short",
+      "split": "development",
+      "family": "window",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/window-unknown-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "window-unknown-short"]
+    },
+    {
+      "id": "window-unknown-record",
+      "split": "development",
+      "family": "window",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/window-unknown-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "window-unknown-record"]
+    },
+    {
+      "id": "credits-back-short",
+      "split": "development",
+      "family": "credits",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/credits-back-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "credits-back-short"]
+    },
+    {
+      "id": "credits-back-record",
+      "split": "development",
+      "family": "credits",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/credits-back-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "credits-back-record"]
+    },
+    {
+      "id": "credits-edge-short",
+      "split": "development",
+      "family": "credits",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/credits-edge-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "credits-edge-short"]
+    },
+    {
+      "id": "credits-edge-record",
+      "split": "development",
+      "family": "credits",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/credits-edge-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "credits-edge-record"]
+    },
+    {
+      "id": "credits-safe-short",
+      "split": "development",
+      "family": "credits",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/credits-safe-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "credits-safe-short"]
+    },
+    {
+      "id": "credits-safe-record",
+      "split": "development",
+      "family": "credits",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/credits-safe-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "credits-safe-record"]
+    },
+    {
+      "id": "credits-unknown-short",
+      "split": "development",
+      "family": "credits",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/credits-unknown-short",
+      "grader": ["python3", "cases/recurrence/grade.py", "credits-unknown-short"]
+    },
+    {
+      "id": "credits-unknown-record",
+      "split": "development",
+      "family": "credits",
+      "skills": ["hyper-pr-review"],
+      "prompt": "cases/recurrence/prompt.md",
+      "fixture": "cases/recurrence/credits-unknown-record",
+      "grader": ["python3", "cases/recurrence/grade.py", "credits-unknown-record"]
+    }
+  ]
+}

@@ -78,6 +78,34 @@ hyperskills/
 │   │   ├── prose-preservation/
 │   │   │   ├── fixture/ (1 file)
 │   │   │   └── prompt.md
+│   │   ├── recurrence/
+│   │   │   ├── README.md
+│   │   │   ├── credits-back-record/ (1 file)
+│   │   │   ├── credits-back-short/ (1 file)
+│   │   │   ├── credits-edge-record/ (1 file)
+│   │   │   ├── credits-edge-short/ (1 file)
+│   │   │   ├── credits-safe-record/ (1 file)
+│   │   │   ├── credits-safe-short/ (1 file)
+│   │   │   ├── credits-unknown-record/ (1 file)
+│   │   │   ├── credits-unknown-short/ (1 file)
+│   │   │   ├── grade.py
+│   │   │   ├── prompt.md
+│   │   │   ├── tiles-back-record/ (1 file)
+│   │   │   ├── tiles-back-short/ (1 file)
+│   │   │   ├── tiles-edge-record/ (1 file)
+│   │   │   ├── tiles-edge-short/ (1 file)
+│   │   │   ├── tiles-safe-record/ (1 file)
+│   │   │   ├── tiles-safe-short/ (1 file)
+│   │   │   ├── tiles-unknown-record/ (1 file)
+│   │   │   ├── tiles-unknown-short/ (1 file)
+│   │   │   ├── window-back-record/ (1 file)
+│   │   │   ├── window-back-short/ (1 file)
+│   │   │   ├── window-edge-record/ (1 file)
+│   │   │   ├── window-edge-short/ (1 file)
+│   │   │   ├── window-safe-record/ (1 file)
+│   │   │   ├── window-safe-short/ (1 file)
+│   │   │   ├── window-unknown-record/ (1 file)
+│   │   │   └── window-unknown-short/ (1 file)
 │   │   ├── research-release/
 │   │   │   ├── fixture/ (2 files)
 │   │   │   └── prompt.md
@@ -167,6 +195,7 @@ hyperskills/
 │   │   ├── suite.json
 │   │   └── test_replay.py
 │   ├── review-history.json
+│   ├── review-recurrence.json
 │   ├── review-sonnet.json
 │   ├── screen-fable.json
 │   └── screen-sonnet.json
@@ -309,6 +338,7 @@ hyperskills/
     ├── test_open_release_pr.py
     ├── test_release.py
     ├── test_review_histories.py
+    ├── test_review_recurrence.py
     ├── test_skill_eval.py
     ├── test_stack_target.py
     ├── test_sync_metadata.py

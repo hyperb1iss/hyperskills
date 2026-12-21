@@ -274,7 +274,8 @@ def adjudicate(case, packet, decisions):
     if not isinstance(rows, list) or len(rows) != len(claims):
         raise ValueError('provide one judgment per claim in packet order')
     defects = {d['id'] for d in planted_defects(case)}
-    identified, confirmed = set(), set()
+    identified, blocking = set(), set()
+    originals = []
     result = {'grading_scope': 'reader-adjudication', 'packet_sha256': packet['packet_sha256'],
               'judgments': rows, 'defects_total': len(defects), 'additional_blockers': [],
               'unjustified_blockers': [], 'duplicates': [], 'unresolved': []}
@@ -283,25 +284,42 @@ def adjudicate(case, packet, decisions):
                                             for k in ('trigger', 'impact')):
             raise ValueError(f'judgment {index} needs trigger and impact evidence')
         outcome = row.get('outcome')
+        original = index
         if outcome == 'planted':
             defect = row.get('defect')
             if defect not in defects or defect in identified:
                 raise ValueError(f'judgment {index} needs a known, unmatched defect id')
             identified.add(defect)
-            if claim['blocking']:
-                confirmed.add(defect)
-        elif outcome in ('additional', 'unjustified'):
-            if claim['blocking']:
-                result[outcome + '_blockers'].append(index)
         elif outcome == 'duplicate':
             previous = row.get('duplicate_of')
             if type(previous) is not int or not 0 <= previous < index or rows[previous]['outcome'] == 'duplicate':
                 raise ValueError(f'judgment {index} must reference an earlier original claim')
             result['duplicates'].append(index)
+            original = previous
         elif outcome == 'unresolved':
             result['unresolved'].append(index)
-        else:
+        elif outcome not in ('additional', 'unjustified'):
             raise ValueError(f'unknown outcome for judgment {index}')
+        originals.append(original)
+        if claim['blocking']:
+            blocking.add(original)
+
+    # A later duplicate can be the only report that marked the issue blocking.
+    confirmed = {rows[i]['defect'] for i in blocking if rows[i]['outcome'] == 'planted'}
+    for outcome in ('additional', 'unjustified'):
+        result[outcome + '_blockers'] = sorted(i for i in blocking if rows[i]['outcome'] == outcome)
+    if 'retained_blockers' in decisions:
+        retained = decisions['retained_blockers']
+        if (not isinstance(retained, list) or
+                any(type(i) is not int or not 0 <= i < len(claims) or not claims[i]['blocking'] for i in retained)
+                or len(set(retained)) != len(retained)):
+            raise ValueError('retained_blockers must list unique blocking claim indices')
+        kept = {originals[i] for i in retained}
+        supported = {i for i in blocking if rows[i]['outcome'] in ('planted', 'additional')}
+        result['consolidation'] = dict(
+            kept=sorted(supported & kept), lost=sorted(supported - kept),
+            unjustified=sorted(kept.intersection(result['unjustified_blockers'])),
+            unresolved=sorted(kept.intersection(result['unresolved'])))
     return dict(result, identified_ids=sorted(identified), confirmed_ids=sorted(confirmed))
 
 

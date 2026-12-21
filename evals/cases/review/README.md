@@ -130,6 +130,12 @@ Ask the reader to trace each trigger and consequence independently. Include a pl
 
 The second command checks the digest, coverage and evidence fields. The `identified_ids` field counts planted defects the reader confirmed at either severity. The `confirmed_ids` subset counts those the reviewer marked blocking. The report lists unexpected blockers, unjustified blockers, duplicates and unresolved claims separately. It preserves the reader's evidence and issues no automatic pass. Keep unresolved claims visible. A digest binds the inputs and cannot establish the reader's independence or accuracy.
 
+### Measure losses during consolidation
+
+After judging the candidates blind, compare them with the final report. Add `"retained_blockers": [1, 3]` to the judgments object if the final report kept the second and fourth blocking claims by their zero-based positions in the full packet. Use `[]` for a report that kept none. Omit the field when you have no final report.
+
+The `consolidation` section lists supported causes kept and lost, plus retained unjustified and unresolved blockers. Each list points to the first claim for that cause. Any blocking duplicate counts, even if the first mention was nonblocking. Map a merged finding to each independent cause it actually preserves. Inspect the final text for new claims separately.
+
 ## What a result does and does not establish
 
 The default grader always sets `requires_human_review` to true. A blocking finding can land inside the right function and describe an imaginary problem. The grader checks that `trigger` and `impact` have text. A person checks whether the trigger actually exercises the defect and the impact matches the proof. Record both broad and strict anchor matches to show how much the choice of location rule changes the score. An empty approval passes every clean case, so also inspect coverage.
