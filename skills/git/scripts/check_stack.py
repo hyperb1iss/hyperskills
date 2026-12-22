@@ -33,7 +33,7 @@ def main() -> None:
     if actual != args.approved:
         raise SystemExit(f"Reviewed heads differ from stack {args.stack}. Found {actual}")
     if args.prefix:
-        print(f"Checked stack {args.stack} through PR {number} (interactive selection only)")
+        print(f"Checked stack {args.stack} through PR {number}")
     else:
         print(f"Checked whole stack {args.stack}")
 

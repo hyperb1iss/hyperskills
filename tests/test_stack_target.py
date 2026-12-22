@@ -12,13 +12,11 @@ TOP = "42@" + "b" * 40
 
 class StackTargetTest(unittest.TestCase):
     def check(self, *args, members=(41, 42)):
-        # PR 42 belongs to stack 7, but stack 42 contains unrelated work.
         responses = {
             "stacks/7": {"pull_requests": [{"number": n} for n in members]},
-            "stacks/42": {"pull_requests": [{"number": 99}]},
             "pulls/40": {"merged": True},
         }
-        for number, digit in [(41, "a"), (42, "b"), (43, "c"), (99, "d")]:
+        for number, digit in [(41, "a"), (42, "b"), (43, "c")]:
             responses[f"pulls/{number}"] = {
                 "merged": False,
                 "state": "open",
@@ -45,11 +43,10 @@ class StackTargetTest(unittest.TestCase):
                 check=False,
             )
 
-    def test_whole_stack_uses_stack_number_even_when_pr_number_collides(self):
+    def test_whole_stack_skips_merged_layers(self):
         checked = self.check("7", BASE, TOP, members=(40, 41, 42))
         self.assertEqual(checked.returncode, 0, checked.stderr)
         self.assertIn("whole stack 7", checked.stdout)
-        self.assertNotEqual(self.check("42", BASE, TOP).returncode, 0)
 
     def test_unapproved_tip_requires_explicit_prefix(self):
         whole = self.check("7", BASE, TOP, members=(41, 42, 43))
@@ -58,7 +55,6 @@ class StackTargetTest(unittest.TestCase):
         prefix = self.check("--prefix", "7", BASE, TOP, members=(41, 42, 43))
         self.assertEqual(prefix.returncode, 0, prefix.stderr)
         self.assertIn("stack 7 through PR 42", prefix.stdout)
-        self.assertIn("interactive", prefix.stdout)
 
     def test_moved_head_wrong_order_missing_parent_or_failed_lookup(self):
         for args in [

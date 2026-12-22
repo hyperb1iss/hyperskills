@@ -46,21 +46,20 @@ Ship dependent PRs as a native GitHub stack (`gh extension install github/gh-sta
 
 - **Adopt open PRs:** `gh stack link <bottom-PR> ... <top-PR>`, whole chain at once.
 - **Start one:** `gh stack init <branch>`, `gh stack add <branch>` per extra layer, then `gh stack submit --auto` (drafts unless `--open`).
-- **Land it:** `gh stack merge`, as below. `gh pr merge` cannot land a stack, and merges an unlinked layer into its parent branch.
+- **Land it:** `gh stack merge <PR>`, as below. `gh pr merge` cannot land a stack, and merges an unlinked layer into its parent branch.
 - **After landing:** GitHub rebases the remaining layers. `gh stack sync` updates local branches (after `link`, `gh stack checkout <stack>` first).
 
 Cascade by hand only where `gh stack` exits 9 (not enabled for the repository): rebase bottom-up with `--onto`, back up each layer, push the bottom first. GitHub's skill covers native stacks: `gh skill install github/gh-stack`.
 
 ### Landing a GitHub stack
 
-Use the **stack number**. The CLI resolves a number as a stack first, so passing PR 42 can merge all of stack 42 even when the PR belongs to stack 7. Find the intended stack with `gh api 'repos/{owner}/{repo}/pulls/<top-PR>' --jq .stack`.
+`gh stack merge <PR>` lands that PR and every unmerged PR below it. The check below needs the stack number, which never equals a PR number in the same repository. Find it with `gh api 'repos/{owner}/{repo}/pulls/<PR>' --jq .stack.number`.
 
 Immediately before merging, run the read-only [stack check](scripts/check_stack.py) in the target repository with Python 3 and authenticated `gh`. Supply the unmerged PR numbers and full head SHAs from the approval record, bottom first. Copying fresh heads into the inputs would defeat the check.
 
-- **Whole stack:** `python3 <skill>/scripts/check_stack.py STACK PR@SHA ...`. On success, run `gh stack merge STACK --yes`.
-- **Through an intermediate PR:** add `--prefix` to the check. On success, run `gh stack merge STACK` in an interactive terminal, select the last approved PR, and verify the displayed selection before confirming.
+Run `python3 <skill>/scripts/check_stack.py STACK PR@SHA ...`, adding `--prefix` when the approved PRs stop short of the top of the stack. On success, run `gh stack merge <last-approved-PR> --yes` in both cases. Merging by stack number would also land a layer added on top after the check.
 
-For a prefix, ensure the picker is available **before** running the command, or leave the prefix unmerged. Redirected output or `--yes` can merge the whole stack without a prompt. Reconcile any failed check or changed selection first. The check compares order and heads at read time. The CLI has no head lease, so rely on server-side enforcement when a concurrent push must invalidate approval.
+Reconcile a failed check before merging; `--yes` does not prompt. The check compares order and heads at read time. The CLI has no head lease, so rely on server-side enforcement when a concurrent push to an approved layer must invalidate approval.
 
 ## Pre-Surgery Ref Reality
 
