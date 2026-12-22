@@ -53,14 +53,14 @@ Cascade by hand only where `gh stack` exits 9 (not enabled for the repository): 
 
 ### Landing a GitHub stack
 
-Use the **stack number**. The CLI resolves a number as a stack first, so passing PR 42 can merge all of stack 42 even when the PR belongs to stack 7. Find the intended stack with `gh api 'repos/{owner}/{repo}/pulls/<top-PR>' --jq .stack`.
+`gh stack merge` takes a stack number, which lands every unmerged PR in that stack, or a PR number, which lands that PR and every unmerged PR below it. The two never overlap in a repository. Find a PR's stack with `gh api 'repos/{owner}/{repo}/pulls/<PR>' --jq .stack`.
 
 Immediately before merging, run the read-only [stack check](scripts/check_stack.py) in the target repository with Python 3 and authenticated `gh`. Supply the unmerged PR numbers and full head SHAs from the approval record, bottom first. Copying fresh heads into the inputs would defeat the check.
 
 - **Whole stack:** `python3 <skill>/scripts/check_stack.py STACK PR@SHA ...`. On success, run `gh stack merge STACK --yes`.
-- **Through an intermediate PR:** add `--prefix` to the check. On success, run `gh stack merge STACK` in an interactive terminal, select the last approved PR, and verify the displayed selection before confirming.
+- **Through an intermediate PR:** add `--prefix` to the check. On success, run `gh stack merge <last-approved-PR> --yes`.
 
-For a prefix, ensure the picker is available **before** running the command, or leave the prefix unmerged. Redirected output or `--yes` can merge the whole stack without a prompt. Reconcile any failed check or changed selection first. The check compares order and heads at read time. The CLI has no head lease, so rely on server-side enforcement when a concurrent push must invalidate approval.
+Reconcile a failed check before merging; `--yes` does not prompt. The check compares order and heads at read time. The CLI has no head lease, so rely on server-side enforcement when a concurrent push must invalidate approval.
 
 ## Pre-Surgery Ref Reality
 

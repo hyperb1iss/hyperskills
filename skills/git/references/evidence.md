@@ -18,7 +18,7 @@ The stacked-chain row replaced a hand cascade (`--onto` per layer, push bottom-f
 
 ## 2026-12-18 review
 
-The installed `gh stack merge --help` gives stack numbers precedence over PR numbers. It describes an interactive selector and says noninteractive execution or `--yes` merges the resolved target without prompting. The fake CLI in `tests/test_stack_target.py` exercises the read-only comparison with colliding numbers, an unapproved tip and changed heads. It cannot verify the live API, picker or merge queue. Reads and the eventual merge are separate operations.
+The installed `gh stack merge --help` gives stack numbers precedence over PR numbers. It describes an interactive selector and says noninteractive execution or `--yes` merges the resolved target without prompting. The fake CLI in `tests/test_stack_target.py` exercises the read-only comparison with merged layers, an unapproved tip and changed heads. It cannot verify the live API, picker or merge queue. Reads and the eventual merge are separate operations.
 
 On Git 2.56.1 two one-line patches to `x.py` changed `print("x")` to `print("a b")` and `print("ab")` respectively. Both yielded the stable patch ID `d99ebe4cfae89febbc966a2e772de756104532ae`. They print different strings.
 
@@ -40,3 +40,9 @@ The entrypoint now says how to adopt, start and land a native stack, and limits 
 - The workflow guide says `gh pr merge` does not work with stacked PRs. A PR that was never linked still merges into whatever branch it targets, which for a hand-made chain is the parent layer.
 - After a partial merge, GitHub rebases the remaining branches and points the lowest unmerged PR at the stack's base. Through a merge queue, the selected PRs enter together but may land in separate groups.
 - Exit code 9 means stacked PRs are not enabled for the repository.
+
+The landing section used to warn that `gh stack merge 42`, meant for PR 42, could land an unrelated stack 42, and required the interactive picker for a partial merge because of it. That collision cannot happen, so both are gone.
+
+- GitHub's [CLI reference](https://docs.github.com/en/pull-requests/reference/stacked-prs-cli-commands) says "stack and pull request numbers never overlap". The [`link` source](https://github.com/github/gh-stack/blob/v0.3.0/cmd/link.go#L128-L131) at v0.3.0 gives the reason: stack, PR and issue numbers share one number space per repository.
+- Public API data agrees. On 2026-12-22, none of 478 stacks across 13 public repositories had a number that also resolved to an issue or PR. The sample supports the documented rule and would not prove it alone.
+- Given a PR number, [`merge`](https://github.com/github/gh-stack/blob/v0.3.0/cmd/merge.go#L204-L244) finds no stack with that number, looks up the stack that contains the PR, and submits that PR. GitHub's [merge API](https://github.com/github/gh-stack/blob/v0.3.0/docs/src/content/docs/reference/merge-api.md) merges or queues every PR up to and including it. This was read in the source and docs, not run as a live merge.
