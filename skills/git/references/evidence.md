@@ -31,3 +31,12 @@ Observed with ten whole-task Git cases run through the installed Claude Code 2.1
 - On five held-out cases, two repeats each, the shorter text passed 26 of 30, the released text 26 of 30, and no skill 25 of 30. That is a tie on thirty trials each. It does not rule out a small difference in either direction.
 
 Limits: both Claude models passed nearly every case with nothing loaded, so these cases cannot show what the skill adds for them. They stay out of the repository for that reason. Astra had twelve of the thirteen misses, eleven of them on two cases and in every arm. In one, a rebase had to carry the branch's change into code that main had rewritten. In the other, Astra traced a regression to the right commit, read only the file with the symptom, and missed that the same commit broke a second file. The skill does not address either yet.
+
+## 2026-12-22 review
+
+The entrypoint now says how to adopt, start and land a native stack, and limits the hand cascade to repositories that cannot use one. Each command and flag was read in the [gh-stack CLI reference](https://github.com/github/gh-stack/blob/v0.3.0/docs/src/content/docs/reference/cli.md), [FAQ](https://github.com/github/gh-stack/blob/v0.3.0/docs/src/content/docs/faq.md) and [workflow guide](https://github.com/github/gh-stack/blob/v0.3.0/docs/src/content/docs/guides/workflows.md) at v0.3.0. None of them was run against a live stack for this review.
+
+- `link` takes PRs from bottom to top, corrects base branches that do not match the chain, and writes no local tracking. `sync` works from local tracking, so a linked stack needs `gh stack checkout` first.
+- The workflow guide says `gh pr merge` does not work with stacked PRs. A PR that was never linked still merges into whatever branch it targets, which for a hand-made chain is the parent layer.
+- After a partial merge, GitHub rebases the remaining branches and points the lowest unmerged PR at the stack's base. Through a merge queue, the selected PRs enter together but may land in separate groups.
+- Exit code 9 means stacked PRs are not enabled for the repository.
