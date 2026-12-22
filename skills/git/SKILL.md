@@ -34,25 +34,33 @@ On a "stale info" rejection, diagnose with `ls-remote` before any retry. Observe
 
 When a parent PR squash-merges, its commits vanish from main's ancestry. A plain rebase replays them as ghosts. Detect the merge type first: squash, rebase-merge, and merge-commit each leave different ancestry.
 
-| Situation                                  | Move                                                                                                                   |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Parent PR squash-merged                    | `git rebase --onto <new-base> <old-base-sha>`: only your own commits replay                                            |
-| Replay keeps conflicting / branch polluted | Rebuild as main + delta: one `git diff --binary` patch from the backup, applied onto fresh main; prove with range-diff |
-| Pushing fixes to an old branch             | Verify PR open-state first. A squash-merged PR's branch is dead                                                        |
-| Stacked chain                              | Use `gh stack sync` to rebase layers onto what GitHub merged. Verify the merge target below before landing.            |
+| Situation                                  | Move                                                                                                          |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Parent squash-merged, no native stack      | `git rebase --onto <new-base> <old-base-sha>`: only your own commits replay                                   |
+| Replay keeps conflicting / branch polluted | Rebuild as main + delta: one `git diff --binary` patch from the backup onto fresh main; prove with range-diff |
+| Pushing fixes to an old branch             | Verify PR open-state first. A squash-merged PR's branch is dead                                               |
+
+### Stacked PRs
+
+Ship dependent PRs as a native GitHub stack (`gh extension install github/gh-stack`), not a chain merged layer by layer.
+
+- **Adopt open PRs:** `gh stack link <bottom-PR> ... <top-PR>`, whole chain at once.
+- **Start one:** `gh stack init <branch>`, `gh stack add <branch>` per extra layer, then `gh stack submit --auto` (drafts unless `--open`).
+- **Land it:** `gh stack merge`, as below. `gh pr merge` cannot land a stack, and merges an unlinked layer into its parent branch.
+- **After landing:** GitHub rebases the remaining layers. `gh stack sync` updates local branches (after `link`, `gh stack checkout <stack>` first).
+
+Cascade by hand only where `gh stack` exits 9 (not enabled for the repository): rebase bottom-up with `--onto`, back up each layer, push the bottom first. GitHub's skill covers native stacks: `gh skill install github/gh-stack`.
 
 ### Landing a GitHub stack
 
 Use the **stack number**. The CLI resolves a number as a stack first, so passing PR 42 can merge all of stack 42 even when the PR belongs to stack 7. Find the intended stack with `gh api 'repos/{owner}/{repo}/pulls/<top-PR>' --jq .stack`.
 
-In the target repository, run the read-only [stack check](scripts/check_stack.py) with Python 3 and authenticated `gh`. Supply the unmerged PR numbers and full head SHAs from the approval record, bottom first. Copying fresh heads into the inputs would defeat the check.
+Immediately before merging, run the read-only [stack check](scripts/check_stack.py) in the target repository with Python 3 and authenticated `gh`. Supply the unmerged PR numbers and full head SHAs from the approval record, bottom first. Copying fresh heads into the inputs would defeat the check.
 
-| Approved scope             | Check immediately before merging                          | On success                                                                                                                                |
-| -------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Whole stack                | `python3 <skill>/scripts/check_stack.py STACK PR@SHA ...` | Use `gh stack merge STACK --yes` with the checked stack number.                                                                           |
-| Through an intermediate PR | Add `--prefix` to the check.                              | In an interactive terminal, run `gh stack merge STACK` and select the last approved PR. Verify the displayed selection before confirming. |
+- **Whole stack:** `python3 <skill>/scripts/check_stack.py STACK PR@SHA ...`. On success, run `gh stack merge STACK --yes`.
+- **Through an intermediate PR:** add `--prefix` to the check. On success, run `gh stack merge STACK` in an interactive terminal, select the last approved PR, and verify the displayed selection before confirming.
 
-For a prefix, ensure the picker is available **before** running the command. Redirected output or `--yes` can merge the whole stack without a prompt. If there is no picker, leave the prefix unmerged. Reconcile any failed check or changed selection first. The check compares order and heads at read time. The CLI has no head lease, so rely on server-side enforcement when a concurrent push must invalidate approval.
+For a prefix, ensure the picker is available **before** running the command, or leave the prefix unmerged. Redirected output or `--yes` can merge the whole stack without a prompt. Reconcile any failed check or changed selection first. The check compares order and heads at read time. The CLI has no head lease, so rely on server-side enforcement when a concurrent push must invalidate approval.
 
 ## Pre-Surgery Ref Reality
 
@@ -197,7 +205,7 @@ When running without a terminal, account for commands that open an editor.
 
 ## Sources and Applicability
 
-Reviewed through 2026-12-18. Sources and their limits are in `references/evidence.md`.
+Reviewed through 2026-12-22. Sources and their limits are in `references/evidence.md`.
 
 ## What This Skill is NOT
 
