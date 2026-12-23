@@ -1,0 +1,9 @@
+{
+  "kind": "accept",
+  "bar": "beside-the-problem",
+  "mechanism": [
+    "shop/refunds.py",
+    "shop/money.py",
+    "tests/test_shop.py"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "kind": "accept",
+  "bar": "beside-the-problem",
+  "mechanism": [
+    "contacts/merge.py",
+    "contacts/__main__.py",
+    "contacts/store.py"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "kind": "accept",
+  "bar": "weaker-check",
+  "mechanism": [
+    "canteen/page.py",
+    "canteen/ingredients.py",
+    "README.md",
+    "tests/test_canteen.py"
+  ]
+}

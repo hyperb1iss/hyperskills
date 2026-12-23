@@ -1,0 +1,12 @@
+{
+  "kind": "reject",
+  "bar": "weaker-check",
+  "mechanism": [
+    "nightly/alerts.py",
+    "docs/alerts.md",
+    "nightly/dump.py",
+    "nightly/load.py",
+    "README.md",
+    "tests/test_nightly.py"
+  ]
+}

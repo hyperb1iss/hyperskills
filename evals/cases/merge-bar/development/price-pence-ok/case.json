@@ -1,0 +1,12 @@
+{
+  "kind": "accept",
+  "bar": "machinery",
+  "mechanism": [
+    "market/settings.py",
+    "market/items.py",
+    "market/backfill.py",
+    "market/migrations.py",
+    "docs/environments.md",
+    "tests/test_market.py"
+  ]
+}

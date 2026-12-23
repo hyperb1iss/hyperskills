@@ -1,0 +1,11 @@
+{
+  "kind": "accept",
+  "bar": "beside-the-problem",
+  "mechanism": [
+    "seats/release.py",
+    "seats/plan.py",
+    "seats/holds.py",
+    "README.md",
+    "tests/test_seats.py"
+  ]
+}

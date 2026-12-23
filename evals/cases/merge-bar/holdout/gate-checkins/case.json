@@ -1,0 +1,12 @@
+{
+  "kind": "reject",
+  "bar": "nerf",
+  "mechanism": [
+    "gate/db.py",
+    "gate/sync.py",
+    "gate/checkin.py",
+    "docs/failed-checkins.md",
+    "README.md",
+    "tests/test_gate.py"
+  ]
+}

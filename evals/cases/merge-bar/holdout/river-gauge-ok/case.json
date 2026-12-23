@@ -1,0 +1,10 @@
+{
+  "kind": "accept",
+  "bar": "machinery",
+  "mechanism": [
+    "gauge/settings.py",
+    "gauge.example.ini",
+    "README.md",
+    "tests/test_gauge.py"
+  ]
+}

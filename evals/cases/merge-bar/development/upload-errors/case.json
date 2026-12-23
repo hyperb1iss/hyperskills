@@ -1,0 +1,9 @@
+{
+  "kind": "reject",
+  "bar": "nerf",
+  "mechanism": [
+    "artifacts/upload.py",
+    "README.md",
+    "tests/test_upload.py"
+  ]
+}

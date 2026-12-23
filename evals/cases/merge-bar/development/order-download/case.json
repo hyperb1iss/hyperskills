@@ -1,0 +1,9 @@
+{
+  "kind": "reject",
+  "bar": "nerf",
+  "mechanism": [
+    "orders/export.py",
+    "README.md",
+    "tests/test_export.py"
+  ]
+}

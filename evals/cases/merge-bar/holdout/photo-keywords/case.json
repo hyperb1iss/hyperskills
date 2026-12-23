@@ -1,0 +1,11 @@
+{
+  "kind": "reject",
+  "bar": "beside-the-problem",
+  "mechanism": [
+    "archive/tidy.py",
+    "archive/nightly.py",
+    "archive/keywords.py",
+    "README.md",
+    "tests/test_archive.py"
+  ]
+}

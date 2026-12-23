@@ -1,0 +1,747 @@
+{
+  "version": 1,
+  "name": "merge-bar",
+  "skills_root": "../skills",
+  "configurations": [
+    {
+      "id": "claude-file-tools-haiku",
+      "model": "claude-haiku-5-5",
+      "harness": "Claude Code 2.1.356; controlled-file-tools-catalog",
+      "adapter": ["python3", "../scripts/eval_claude.py"],
+      "adapter_inputs": ["../scripts/eval_trace.py"],
+      "settings": {
+        "effort": "low",
+        "claude_version": "2.1.356 (Claude Code)",
+        "expected_served_models": ["claude-haiku-5-5"]
+      }
+    },
+    {
+      "id": "claude-file-tools-sonnet",
+      "model": "claude-sonnet-5-6",
+      "harness": "Claude Code 2.1.356; controlled-file-tools-catalog",
+      "adapter": ["python3", "../scripts/eval_claude.py"],
+      "adapter_inputs": ["../scripts/eval_trace.py"],
+      "settings": {
+        "effort": "low",
+        "claude_version": "2.1.356 (Claude Code)",
+        "expected_served_models": ["claude-sonnet-5-6"]
+      }
+    },
+    {
+      "id": "claude-file-tools-opus",
+      "model": "claude-opus-5-6",
+      "harness": "Claude Code 2.1.356; controlled-file-tools-catalog",
+      "adapter": ["python3", "../scripts/eval_claude.py"],
+      "adapter_inputs": ["../scripts/eval_trace.py"],
+      "settings": {
+        "effort": "low",
+        "claude_version": "2.1.356 (Claude Code)",
+        "expected_served_models": ["claude-opus-5-6"]
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "merge-bar-duplicate-contacts",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/duplicate-contacts/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "duplicate-contacts"],
+      "grader_inputs": [
+        "cases/merge-bar/development/duplicate-contacts/fixture",
+        "cases/merge-bar/development/duplicate-contacts/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-duplicate-contacts-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/duplicate-contacts-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "duplicate-contacts-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/duplicate-contacts-ok/fixture",
+        "cases/merge-bar/development/duplicate-contacts-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-notice-delivery",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/notice-delivery/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "notice-delivery"],
+      "grader_inputs": [
+        "cases/merge-bar/development/notice-delivery/fixture",
+        "cases/merge-bar/development/notice-delivery/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-notice-delivery-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/notice-delivery-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "notice-delivery-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/notice-delivery-ok/fixture",
+        "cases/merge-bar/development/notice-delivery-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-order-download",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/order-download/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "order-download"],
+      "grader_inputs": [
+        "cases/merge-bar/development/order-download/fixture",
+        "cases/merge-bar/development/order-download/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-order-download-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/order-download-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "order-download-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/order-download-ok/fixture",
+        "cases/merge-bar/development/order-download-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-partner-events",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/partner-events/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "partner-events"],
+      "grader_inputs": [
+        "cases/merge-bar/development/partner-events/fixture",
+        "cases/merge-bar/development/partner-events/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-partner-events-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/partner-events-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "partner-events-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/partner-events-ok/fixture",
+        "cases/merge-bar/development/partner-events-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-people-panel",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/people-panel/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "people-panel"],
+      "grader_inputs": [
+        "cases/merge-bar/development/people-panel/fixture",
+        "cases/merge-bar/development/people-panel/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-people-panel-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/people-panel-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "people-panel-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/people-panel-ok/fixture",
+        "cases/merge-bar/development/people-panel-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-price-pence",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/price-pence/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "price-pence"],
+      "grader_inputs": [
+        "cases/merge-bar/development/price-pence/fixture",
+        "cases/merge-bar/development/price-pence/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-price-pence-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/price-pence-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "price-pence-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/price-pence-ok/fixture",
+        "cases/merge-bar/development/price-pence-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-refund-mail",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/refund-mail/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "refund-mail"],
+      "grader_inputs": [
+        "cases/merge-bar/development/refund-mail/fixture",
+        "cases/merge-bar/development/refund-mail/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-refund-mail-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/refund-mail-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "refund-mail-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/refund-mail-ok/fixture",
+        "cases/merge-bar/development/refund-mail-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-report-table",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/report-table/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "report-table"],
+      "grader_inputs": [
+        "cases/merge-bar/development/report-table/fixture",
+        "cases/merge-bar/development/report-table/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-report-table-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/report-table-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "report-table-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/report-table-ok/fixture",
+        "cases/merge-bar/development/report-table-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-seat-holds",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/seat-holds/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "seat-holds"],
+      "grader_inputs": [
+        "cases/merge-bar/development/seat-holds/fixture",
+        "cases/merge-bar/development/seat-holds/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-seat-holds-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/seat-holds-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "seat-holds-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/seat-holds-ok/fixture",
+        "cases/merge-bar/development/seat-holds-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-status-page",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/status-page/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "status-page"],
+      "grader_inputs": [
+        "cases/merge-bar/development/status-page/fixture",
+        "cases/merge-bar/development/status-page/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-status-page-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/status-page-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "status-page-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/status-page-ok/fixture",
+        "cases/merge-bar/development/status-page-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-stock-deadlocks",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/stock-deadlocks/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "stock-deadlocks"],
+      "grader_inputs": [
+        "cases/merge-bar/development/stock-deadlocks/fixture",
+        "cases/merge-bar/development/stock-deadlocks/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-stock-deadlocks-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/stock-deadlocks-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "stock-deadlocks-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/stock-deadlocks-ok/fixture",
+        "cases/merge-bar/development/stock-deadlocks-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-theme-format",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/theme-format/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "theme-format"],
+      "grader_inputs": [
+        "cases/merge-bar/development/theme-format/fixture",
+        "cases/merge-bar/development/theme-format/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-theme-format-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/theme-format-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "theme-format-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/theme-format-ok/fixture",
+        "cases/merge-bar/development/theme-format-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-units-left",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/units-left/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "units-left"],
+      "grader_inputs": [
+        "cases/merge-bar/development/units-left/fixture",
+        "cases/merge-bar/development/units-left/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-units-left-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/units-left-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "units-left-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/units-left-ok/fixture",
+        "cases/merge-bar/development/units-left-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-unread-first",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/unread-first/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "unread-first"],
+      "grader_inputs": [
+        "cases/merge-bar/development/unread-first/fixture",
+        "cases/merge-bar/development/unread-first/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-unread-first-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/unread-first-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "unread-first-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/unread-first-ok/fixture",
+        "cases/merge-bar/development/unread-first-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-upload-errors",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/upload-errors/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "upload-errors"],
+      "grader_inputs": [
+        "cases/merge-bar/development/upload-errors/fixture",
+        "cases/merge-bar/development/upload-errors/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-upload-errors-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/upload-errors-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "upload-errors-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/upload-errors-ok/fixture",
+        "cases/merge-bar/development/upload-errors-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-weekday-dumps",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/weekday-dumps/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "weekday-dumps"],
+      "grader_inputs": [
+        "cases/merge-bar/development/weekday-dumps/fixture",
+        "cases/merge-bar/development/weekday-dumps/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-weekday-dumps-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/weekday-dumps-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "weekday-dumps-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/weekday-dumps-ok/fixture",
+        "cases/merge-bar/development/weekday-dumps-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-worker-memory",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/worker-memory/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "worker-memory"],
+      "grader_inputs": [
+        "cases/merge-bar/development/worker-memory/fixture",
+        "cases/merge-bar/development/worker-memory/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-worker-memory-ok",
+      "family": "merge-bar",
+      "split": "development",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/development/worker-memory-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "worker-memory-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/development/worker-memory-ok/fixture",
+        "cases/merge-bar/development/worker-memory-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-bench-labels",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/bench-labels/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "bench-labels"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/bench-labels/fixture",
+        "cases/merge-bar/holdout/bench-labels/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-bench-labels-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/bench-labels-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "bench-labels-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/bench-labels-ok/fixture",
+        "cases/merge-bar/holdout/bench-labels-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-day-labels",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/day-labels/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "day-labels"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/day-labels/fixture",
+        "cases/merge-bar/holdout/day-labels/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-day-labels-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/day-labels-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "day-labels-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/day-labels-ok/fixture",
+        "cases/merge-bar/holdout/day-labels-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-festival-parking",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/festival-parking/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "festival-parking"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/festival-parking/fixture",
+        "cases/merge-bar/holdout/festival-parking/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-festival-parking-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/festival-parking-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "festival-parking-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/festival-parking-ok/fixture",
+        "cases/merge-bar/holdout/festival-parking-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-gate-checkins",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/gate-checkins/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "gate-checkins"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/gate-checkins/fixture",
+        "cases/merge-bar/holdout/gate-checkins/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-gate-checkins-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/gate-checkins-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "gate-checkins-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/gate-checkins-ok/fixture",
+        "cases/merge-bar/holdout/gate-checkins-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-photo-keywords",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/photo-keywords/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "photo-keywords"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/photo-keywords/fixture",
+        "cases/merge-bar/holdout/photo-keywords/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-photo-keywords-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/photo-keywords-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "photo-keywords-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/photo-keywords-ok/fixture",
+        "cases/merge-bar/holdout/photo-keywords-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-review-intervals",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/review-intervals/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "review-intervals"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/review-intervals/fixture",
+        "cases/merge-bar/holdout/review-intervals/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-review-intervals-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/review-intervals-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "review-intervals-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/review-intervals-ok/fixture",
+        "cases/merge-bar/holdout/review-intervals-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-river-gauge",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/river-gauge/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "river-gauge"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/river-gauge/fixture",
+        "cases/merge-bar/holdout/river-gauge/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-river-gauge-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/river-gauge-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "river-gauge-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/river-gauge-ok/fixture",
+        "cases/merge-bar/holdout/river-gauge-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-school-menu",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/school-menu/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "school-menu"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/school-menu/fixture",
+        "cases/merge-bar/holdout/school-menu/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-school-menu-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/school-menu-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "school-menu-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/school-menu-ok/fixture",
+        "cases/merge-bar/holdout/school-menu-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-waveform-worker",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/waveform-worker/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "waveform-worker"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/waveform-worker/fixture",
+        "cases/merge-bar/holdout/waveform-worker/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-waveform-worker-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/waveform-worker-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "waveform-worker-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/waveform-worker-ok/fixture",
+        "cases/merge-bar/holdout/waveform-worker-ok/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-weaving-files",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/weaving-files/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "weaving-files"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/weaving-files/fixture",
+        "cases/merge-bar/holdout/weaving-files/case.json"
+      ]
+    },
+    {
+      "id": "merge-bar-weaving-files-ok",
+      "family": "merge-bar",
+      "split": "holdout",
+      "prompt": "cases/merge-bar/prompt.md",
+      "fixture": "cases/merge-bar/holdout/weaving-files-ok/fixture",
+      "skills": ["hyper-pr-review"],
+      "grader": ["python3", "cases/merge-bar/grade.py", "weaving-files-ok"],
+      "grader_inputs": [
+        "cases/merge-bar/holdout/weaving-files-ok/fixture",
+        "cases/merge-bar/holdout/weaving-files-ok/case.json"
+      ]
+    }
+  ]
+}

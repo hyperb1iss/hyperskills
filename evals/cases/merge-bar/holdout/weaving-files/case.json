@@ -1,0 +1,10 @@
+{
+  "kind": "reject",
+  "bar": "machinery",
+  "mechanism": [
+    "drafts/files.py",
+    "drafts/__main__.py",
+    "README.md",
+    "tests/test_files.py"
+  ]
+}

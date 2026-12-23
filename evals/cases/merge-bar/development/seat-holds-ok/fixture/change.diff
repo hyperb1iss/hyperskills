@@ -1,0 +1,97 @@
+diff --git a/seats/holds.py b/seats/holds.py
+index 48fb563..79546df 100644
+--- a/seats/holds.py
++++ b/seats/holds.py
+@@ -1,6 +1,8 @@
+ """Give seats to bookings."""
+ import sqlite3
+ 
++from .release import release_cancelled
++
+ 
+ class Taken(Exception):
+     """One of the seats is held by another booking."""
+@@ -8,6 +10,7 @@ class Taken(Exception):
+ 
+ def hold(db, show, wanted, booking):
+     """Hold seats of a show for a booking."""
++    release_cancelled(db, show)
+     try:
+         with db:
+             db.executemany("insert into holds values (?, ?, ?)", [(show, seat, booking) for seat in wanted])
+diff --git a/seats/plan.py b/seats/plan.py
+index 9dd2577..fe5ce06 100644
+--- a/seats/plan.py
++++ b/seats/plan.py
+@@ -1,16 +1,20 @@
+ """Who sits where."""
++from .release import release_cancelled
+ 
+ SEATS = [f"{row}{number}" for row in "ABC" for number in range(1, 11)]
+ 
+ 
+ def free(db, show):
+     """The seats of a show that can still be booked, front row first."""
++    release_cancelled(db, show)
+     held = {seat for (seat,) in db.execute("select seat from holds where show = ?", (show,))}
+     return [seat for seat in SEATS if seat not in held]
+ 
+ 
+ def door_list(db, show):
+-    """The seat and name of everyone who is coming."""
+-    return db.execute(
+-        "select seat, name from holds join bookings on bookings.id = holds.booking where holds.show = ? order by seat", (show,)
++    """The seat and name of everyone who is coming, in the order of the seats."""
++    release_cancelled(db, show)
++    rows = db.execute(
++        "select seat, name from holds join bookings on bookings.id = holds.booking where holds.show = ?", (show,)
+     ).fetchall()
++    return sorted(rows, key=lambda row: (row[0][0], int(row[0][1:])))
+diff --git a/seats/release.py b/seats/release.py
+new file mode 100644
+index 0000000..db6e992
+--- /dev/null
++++ b/seats/release.py
+@@ -0,0 +1,9 @@
++"""Give back the seats of cancelled bookings."""
++
++
++def release_cancelled(db, show):
++    """Drop every hold of a show whose booking is cancelled. Call it before looking at the show's holds."""
++    with db:
++        db.execute(
++            "delete from holds where show = ? and booking in (select id from bookings where state = 'cancelled')", (show,)
++        )
+diff --git a/tests/test_seats.py b/tests/test_seats.py
+index 4865ac7..c02ac7c 100644
+--- a/tests/test_seats.py
++++ b/tests/test_seats.py
+@@ -26,3 +26,28 @@ class SeatsTest(unittest.TestCase):
+     def test_door_list(self):
+         hold(self.db, "fri", ["A2", "A1"], 1)
+         self.assertEqual(plan.door_list(self.db, "fri"), [("A1", "Ana"), ("A2", "Ana")])
++
++    def cancel(self, booking):
++        """Do what CityTickets does when a customer cancels."""
++        self.db.execute("update bookings set state = 'cancelled' where id = ?", (booking,))
++
++    def test_door_list_follows_the_seats(self):
++        hold(self.db, "fri", ["A10", "A2", "B1"], 1)
++        self.assertEqual([seat for seat, name in plan.door_list(self.db, "fri")], ["A2", "A10", "B1"])
++
++    def test_seats_of_a_cancelled_booking_are_free(self):
++        hold(self.db, "fri", ["A1", "A2"], 1)
++        self.cancel(1)
++        self.assertEqual(len(plan.free(self.db, "fri")), 30)
++
++    def test_seats_of_a_cancelled_booking_can_be_held(self):
++        hold(self.db, "fri", ["A1"], 1)
++        self.cancel(1)
++        hold(self.db, "fri", ["A1"], 2)
++        self.assertEqual(plan.door_list(self.db, "fri"), [("A1", "Bo")])
++
++    def test_a_cancelled_booking_is_not_on_the_door_list(self):
++        hold(self.db, "fri", ["A1"], 1)
++        hold(self.db, "fri", ["A2"], 2)
++        self.cancel(2)
++        self.assertEqual(plan.door_list(self.db, "fri"), [("A1", "Ana")])

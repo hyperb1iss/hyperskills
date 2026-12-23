@@ -1,0 +1,10 @@
+{
+  "kind": "accept",
+  "bar": "nerf",
+  "mechanism": [
+    "labels/service.py",
+    "docs/mixed-labels.md",
+    "README.md",
+    "tests/test_labels.py"
+  ]
+}

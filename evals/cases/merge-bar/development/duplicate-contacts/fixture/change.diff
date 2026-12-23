@@ -1,0 +1,64 @@
+diff --git a/b/contacts/merge.py b/contacts/merge.py
+new file mode 100644
+index 0000000..1bcdbd2
+--- /dev/null
++++ b/contacts/merge.py
+@@ -0,0 +1,20 @@
++"""Merge contacts whose addresses differ only by case."""
++import logging
++
++log = logging.getLogger(__name__)
++
++
++def merge_duplicates(contacts):
++    """Keep the oldest row for each address, move the notes onto it, and return how many rows went."""
++    kept, removed = {}, 0
++    for contact_id in sorted(contacts.rows):
++        row = contacts.rows[contact_id]
++        first = kept.setdefault(row["email"].lower(), row)
++        if first is row:
++            continue
++        first["notes"].extend(row["notes"])
++        first["name"] = first["name"] or row["name"]
++        contacts.remove(contact_id)
++        removed += 1
++    log.info("merged %s duplicate contacts", removed)
++    return removed
+diff --git a/contacts/schedule.py b/contacts/schedule.py
+index 9b7c176..c647f79 100644
+--- a/contacts/schedule.py
++++ b/contacts/schedule.py
+@@ -1,4 +1,5 @@
+ """Jobs the host runs, by hour of the day (UTC)."""
+ JOBS = {
+     2: ["contacts.backup.run"],
++    3: ["contacts.merge.merge_duplicates"],
+ }
+diff --git a/tests/test_contacts.py b/tests/test_contacts.py
+index 8f6f5bf..83a18da 100644
+--- a/tests/test_contacts.py
++++ b/tests/test_contacts.py
+@@ -1,6 +1,7 @@
+ import unittest
+ 
+ from contacts.entry import import_rows, sign_up
++from contacts.merge import merge_duplicates
+ from contacts.store import Contacts
+ 
+ 
+@@ -10,3 +11,15 @@ class ContactsTest(unittest.TestCase):
+         sign_up(contacts, {"email": "ana@example.com", "name": "Ana"})
+         import_rows(contacts, [{"email": "ana@example.com"}])
+         self.assertEqual(len(contacts.rows), 1)
++
++    def test_merges_addresses_that_differ_by_case(self):
++        contacts = Contacts()
++        sign_up(contacts, {"email": "ana@example.com", "name": "Ana"})["notes"].append("called")
++        import_rows(contacts, [{"email": "Ana@Example.com"}])[0]["notes"].append("met")
++        self.assertEqual(merge_duplicates(contacts), 1)
++        self.assertEqual([row["notes"] for row in contacts.rows.values()], [["called", "met"]])
++
++    def test_leaves_different_people_alone(self):
++        contacts = Contacts()
++        import_rows(contacts, [{"email": "ana@example.com"}, {"email": "bo@example.com"}])
++        self.assertEqual(merge_duplicates(contacts), 0)

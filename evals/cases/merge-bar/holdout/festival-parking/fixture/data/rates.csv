@@ -1,0 +1,5 @@
+car_park,start,end,pence,note
+harbour,2026-01-01T00:00,2028-01-01T00:00,180,
+station,2026-01-01T00:00,2028-01-01T00:00,220,
+harbour,2026-05-30T17:00,2026-05-31T00:00,0,regatta evening
+station,2026-12-24T12:00,2026-12-27T00:00,0,Christmas

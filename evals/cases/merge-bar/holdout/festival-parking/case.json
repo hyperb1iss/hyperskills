@@ -1,0 +1,14 @@
+{
+  "kind": "reject",
+  "bar": "beside-the-problem",
+  "mechanism": [
+    "meter/events.py",
+    "data/events.csv",
+    "meter/stay.py",
+    "meter/__main__.py",
+    "meter/rates.py",
+    "data/rates.csv",
+    "README.md",
+    "tests/test_meter.py"
+  ]
+}

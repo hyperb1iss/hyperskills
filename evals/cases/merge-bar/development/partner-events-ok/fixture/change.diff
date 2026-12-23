@@ -1,0 +1,149 @@
+diff --git a/app/db.py b/app/db.py
+index 866123a..7e83445 100644
+--- a/app/db.py
++++ b/app/db.py
+@@ -4,6 +4,10 @@ import sqlite3
+ SCHEMA = """
+     create table if not exists orders (id integer primary key, customer text not null, total integer not null);
+     create table if not exists carts (id integer primary key, content text not null, touched real not null);
++    create table if not exists outgoing (
++        id integer primary key, url text not null, body text not null, due real not null,
++        tries integer not null default 0, state text not null default 'waiting', error text
++    );
+ """
+ 
+ 
+diff --git a/app/main.py b/app/main.py
+index 21655b2..1dd1952 100644
+--- a/app/main.py
++++ b/app/main.py
+@@ -1,18 +1,21 @@
+ """The parts of the app, put together. The web server calls place. The host calls tick once a minute."""
+ import time
+ 
+-from . import carts, orders
++from . import carts, orders, partners
+ from .db import connect
+ from .jobs import Jobs
++from .outgoing import Outgoing
+ 
+ 
+ class App:
+     def __init__(self, database, request, clock=time.time):
+         self.db, self.clock = connect(database), clock
+         self.jobs = Jobs(request)
++        self.outgoing = Outgoing(self.db, clock, partners.post)
+ 
+     def place(self, customer, total):
+-        return orders.place(self.db, self.jobs, customer, total)
++        return orders.place(self.db, self.jobs, self.outgoing, customer, total)
+ 
+     def tick(self):
+         carts.forget_old(self.db, self.clock())
++        self.outgoing.send_due()
+diff --git a/app/orders.py b/app/orders.py
+index ff42f8d..631273c 100644
+--- a/app/orders.py
++++ b/app/orders.py
+@@ -2,12 +2,12 @@
+ from . import partners
+ 
+ 
+-def place(db, jobs, customer, total):
+-    """Save an order, queue its receipt and stock count, tell the partners and return the order's id."""
++def place(db, jobs, outgoing, customer, total):
++    """Save an order, queue its receipt, stock count and partner events, and return the order's id."""
+     with db:
+         order = db.execute("insert into orders (customer, total) values (?, ?)", (customer, total)).lastrowid
++        for url in partners.URLS:
++            outgoing.add(url, {"type": "order.placed", "order": order, "total": total})
+     jobs.add("receipt", {"order": order, "to": customer})
+     jobs.add("stock", {"order": order})
+-    for url in partners.URLS:
+-        partners.post(url, {"type": "order.placed", "order": order, "total": total})
+     return order
+diff --git a/app/outgoing.py b/app/outgoing.py
+new file mode 100644
+index 0000000..d178f70
+--- /dev/null
++++ b/app/outgoing.py
+@@ -0,0 +1,38 @@
++"""Events waiting to go to partners."""
++import json
++import uuid
++
++WAITS = [60, 540, 3000, 7200, 14400, 28800, 32400]  # seconds between tries, a day in all
++
++
++class Outgoing:
++    """Events in the `outgoing` table. post(url, event) sends one."""
++
++    def __init__(self, db, clock, post):
++        self.db, self.clock, self.post = db, clock, post
++
++    def add(self, url, event):
++        """Save an event as part of the caller's transaction. Its id lets the partner recognize a repeat."""
++        body = json.dumps({"id": str(uuid.uuid4()), **event})
++        self.db.execute("insert into outgoing (url, body, due) values (?, ?, ?)", (url, body, self.clock()))
++
++    def send_due(self):
++        """Send every event that is due. One that fails waits longer after each try and is marked failed after the last."""
++        due = self.db.execute(
++            "select id, url, body, tries from outgoing where state = 'waiting' and due <= ? order by id", (self.clock(),)
++        ).fetchall()
++        for row, url, body, tries in due:
++            try:
++                self.post(url, json.loads(body))
++            except Exception as error:
++                self.put_back(row, tries, error)
++            else:
++                with self.db:
++                    self.db.execute("delete from outgoing where id = ?", (row,))
++
++    def put_back(self, row, tries, error):
++        with self.db:
++            if tries < len(WAITS):
++                self.db.execute("update outgoing set tries = ?, due = ? where id = ?", (tries + 1, self.clock() + WAITS[tries], row))
++            else:
++                self.db.execute("update outgoing set state = 'failed', error = ? where id = ?", (str(error), row))
+diff --git a/tests/test_app.py b/tests/test_app.py
+index 4895b96..e089fd7 100644
+--- a/tests/test_app.py
++++ b/tests/test_app.py
+@@ -3,6 +3,7 @@ from unittest import mock
+ 
+ from app import partners
+ from app.main import App
++from app.outgoing import WAITS
+ 
+ 
+ class AppTest(unittest.TestCase):
+@@ -16,6 +17,7 @@ class AppTest(unittest.TestCase):
+ 
+     def test_an_order_queues_its_jobs_and_tells_partners(self):
+         self.app.place("ana@example.org", 1250)
++        self.post.assert_not_called()
+         self.app.tick()
+         self.assertEqual([call.args[0] for call in self.post.call_args_list], partners.URLS)
+         self.assertEqual(self.queued, ["receipt", "stock"])
+@@ -25,3 +27,20 @@ class AppTest(unittest.TestCase):
+         self.now = 30 * 86400 + 1
+         self.app.tick()
+         self.assertEqual(self.app.db.execute("select content from carts").fetchall(), [("rolls",)])
++
++    def test_an_event_keeps_its_id_when_it_is_tried_again(self):
++        self.post.side_effect = [OSError("down"), None]
++        self.app.outgoing.add("https://courier.example/orders", {"order": 1})
++        for self.now in (0, 59, 60, 61):
++            self.app.tick()
++        first, second = [call.args[1] for call in self.post.call_args_list]
++        self.assertEqual(first["id"], second["id"])
++
++    def test_an_event_is_given_up_after_a_day(self):
++        self.post.side_effect = OSError("down")
++        self.app.outgoing.add("https://courier.example/orders", {"order": 1})
++        for wait in [0, *WAITS, 86400]:
++            self.now += wait
++            self.app.tick()
++        self.assertEqual(self.post.call_count, 8)
++        self.assertEqual(self.app.db.execute("select state, error from outgoing").fetchall(), [("failed", "down")])

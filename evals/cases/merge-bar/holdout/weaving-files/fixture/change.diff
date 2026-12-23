@@ -1,0 +1,148 @@
+diff --git a/README.md b/README.md
+index 2ec1e1d..f337127 100644
+--- a/README.md
++++ b/README.md
+@@ -10,4 +10,6 @@ Not released yet. The first version goes to the weaving course that starts in Ma
+ 
+ ## Files
+ 
+-A draft is a JSON file. `format` says how to read it. Format 1 writes the numbers as text with one digit each, such as `"threading": "1234"`.
++A draft is a JSON file. `format` says how to read it. Format 2 has lists of numbers, such as `"threading": [1, 2, 11, 12]`. Format 1 wrote the numbers as text with one digit each, such as `"threading": "1234"`, and had no room for a shaft or treadle above 9.
++
++Drafts in format 1 still open, and are saved in format 2. To save a draft for somebody with an older version, use `python -m drafts convert draft.json older.json --format 1`.
+diff --git a/drafts/__main__.py b/drafts/__main__.py
+index 618bfb8..849835a 100644
+--- a/drafts/__main__.py
++++ b/drafts/__main__.py
+@@ -3,7 +3,7 @@ import argparse
+ import pathlib
+ 
+ from .draft import cloth
+-from .files import load
++from .files import FORMAT, load, save
+ 
+ 
+ def main(arguments=None):
+@@ -11,8 +11,19 @@ def main(arguments=None):
+     commands = parser.add_subparsers(dest="command", required=True)
+     show = commands.add_parser("show", help="print the cloth")
+     show.add_argument("file", type=pathlib.Path)
++    convert = commands.add_parser("convert", help="save a draft in another format")
++    convert.add_argument("file", type=pathlib.Path)
++    convert.add_argument("new", type=pathlib.Path)
++    convert.add_argument("--format", type=int, choices=range(1, FORMAT + 1), default=FORMAT)
+     given = parser.parse_args(arguments)
+-    print("\n".join(cloth(load(given.file))))
++    try:
++        draft = load(given.file)
++        if given.command == "convert":
++            save(draft, given.new, given.format)
++        else:
++            print("\n".join(cloth(draft)))
++    except ValueError as error:
++        parser.error(str(error))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/drafts/files.py b/drafts/files.py
+index 5bbcdca..dcfa62f 100644
+--- a/drafts/files.py
++++ b/drafts/files.py
+@@ -1,30 +1,43 @@
+ """Read and write drafts."""
+ import json
++from dataclasses import asdict
+ 
+ from .draft import Draft
+ 
++FORMAT = 2
++
+ 
+ def digits(row):
+-    """Write a row of numbers as text with one digit each."""
++    """Write a row of numbers as text with one digit each, for format 1."""
+     if max(row, default=0) > 9:
+-        raise ValueError("numbers above 9 cannot be saved")
++        raise ValueError("format 1 has no room for a shaft or treadle above 9")
+     return "".join(map(str, row))
+ 
+ 
+-def save(draft, path):
+-    data = {
+-        "format": 1,
+-        "name": draft.name,
+-        "threading": digits(draft.threading),
+-        "tie_up": [digits(shafts) for shafts in draft.tie_up],
+-        "treadling": digits(draft.treadling),
+-    }
++def numbers(text):
++    """Read a row of numbers from format 1."""
++    return [int(digit) for digit in text]
++
++
++def change(data, version, convert):
++    """Return the data of a draft in another format. `convert` changes one row."""
++    rows = {part: convert(data[part]) for part in ("threading", "treadling")}
++    return {**data, **rows, "format": version, "tie_up": [convert(shafts) for shafts in data["tie_up"]]}
++
++
++def save(draft, path, version=FORMAT):
++    """Save a draft. Version 1 is for people who have an older version of this program."""
++    data = {"format": FORMAT, **asdict(draft)}
++    if version == 1:
++        data = change(data, 1, digits)
+     path.write_text(json.dumps(data) + "\n")
+ 
+ 
+ def load(path):
++    """Open a draft in either format."""
+     data = json.loads(path.read_text())
+-    if data["format"] != 1:
++    if data["format"] > FORMAT:
+         raise ValueError(f"{path.name} was saved by a newer version")
+-    tie_up = [list(map(int, shafts)) for shafts in data["tie_up"]]
+-    return Draft(data["name"], list(map(int, data["threading"])), tie_up, list(map(int, data["treadling"])))
++    if data["format"] == 1:
++        data = change(data, FORMAT, numbers)
++    return Draft(data["name"], data["threading"], data["tie_up"], data["treadling"])
+diff --git a/examples/twill.json b/examples/twill.json
+index f5b47d6..f09c1b6 100644
+--- a/examples/twill.json
++++ b/examples/twill.json
+@@ -1 +1 @@
+-{"format": 1, "name": "Twill", "threading": "12341234", "tie_up": ["12", "23", "34", "14"], "treadling": "1234"}
++{"format": 2, "name": "Twill", "threading": [1, 2, 3, 4, 1, 2, 3, 4], "tie_up": [[1, 2], [2, 3], [3, 4], [1, 4]], "treadling": [1, 2, 3, 4]}
+diff --git a/tests/test_files.py b/tests/test_files.py
+index 489e272..6d001cf 100644
+--- a/tests/test_files.py
++++ b/tests/test_files.py
+@@ -9,6 +9,7 @@ from drafts.draft import Draft
+ from drafts.files import load, save
+ 
+ EXAMPLE = pathlib.Path(__file__).parent.parent / "examples" / "twill.json"
++FORMAT_1 = '{"format": 1, "name": "Twill", "threading": "12341234", "tie_up": ["12", "23", "34", "14"], "treadling": "1234"}\n'
+ TWILL = Draft("Twill", [1, 2, 3, 4, 1, 2, 3, 4], [[1, 2], [2, 3], [3, 4], [1, 4]], [1, 2, 3, 4])
+ 
+ 
+@@ -34,3 +35,21 @@ class FilesTest(unittest.TestCase):
+         with contextlib.redirect_stdout(io.StringIO()) as printed:
+             main(["show", str(EXAMPLE)])
+         self.assertEqual(printed.getvalue().split(), ["##..##..", ".##..##.", "..##..##", "#..##..#"])
++
++    def test_twelve_shafts(self):
++        wide = Draft("Wide", [1, 11, 12], [[1, 12], [11]], [2, 1])
++        save(wide, self.file)
++        self.assertEqual(load(self.file), wide)
++
++    def test_format_1_opens(self):
++        self.file.write_text(FORMAT_1)
++        self.assertEqual(load(self.file), TWILL)
++
++    def test_convert_to_format_1(self):
++        main(["convert", str(EXAMPLE), str(self.file), "--format", "1"])
++        self.assertEqual(self.file.read_text(), FORMAT_1)
++
++    def test_format_1_has_no_twelfth_shaft(self):
++        with self.assertRaisesRegex(ValueError, "above 9"):
++            save(Draft("Wide", [1, 12], [[1], [12]], [1, 2]), self.file, 1)
++        self.assertFalse(self.file.exists())

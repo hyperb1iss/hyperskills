@@ -1,0 +1,87 @@
+diff --git a/shop/feed.py b/shop/feed.py
+index 778e717..e366b42 100644
+--- a/shop/feed.py
++++ b/shop/feed.py
+@@ -1,10 +1,12 @@
+ """The file partners load every hour."""
+ import csv
+ 
++from .stock import units_left
++
+ 
+ def write(stock, prices, out):
+     """Write one line for each product that has a price."""
+     rows = csv.writer(out)
+     rows.writerow(["product", "price", "units"])
+     for product in sorted(prices):
+-        rows.writerow([product, prices[product], stock.available(product)])
++        rows.writerow([product, prices[product], units_left(stock, product)])
+diff --git a/shop/pages.py b/shop/pages.py
+index f930c92..e00a741 100644
+--- a/shop/pages.py
++++ b/shop/pages.py
+@@ -1,9 +1,17 @@
+ """What a shopper sees about a product."""
++from .stock import units_left
++
++FEW = 5
+ 
+ 
+ def stock_line(stock, product):
+     """The line under the price."""
+-    return f"{stock.available(product)} left"
++    units = units_left(stock, product)
++    if units == 0:
++        return "None left right now"
++    if units <= FEW:
++        return f"Only {units} left"
++    return f"{units} left"
+ 
+ 
+ def card(stock, product, title, price):
+diff --git a/shop/stock.py b/shop/stock.py
+index c2e1d64..ff09306 100644
+--- a/shop/stock.py
++++ b/shop/stock.py
+@@ -20,3 +20,8 @@ class Stock:
+         self.held[product][order] -= units
+         if not self.held[product][order]:
+             del self.held[product][order]
++
++
++def units_left(stock, product):
++    """Units left to show outside the company, never below zero."""
++    return max(0, stock.available(product))
+diff --git a/tests/test_shop.py b/tests/test_shop.py
+index f0c4446..5af0d3b 100644
+--- a/tests/test_shop.py
++++ b/tests/test_shop.py
+@@ -2,7 +2,7 @@ import io
+ import unittest
+ 
+ from shop import feed, pages, purchasing
+-from shop.stock import Stock
++from shop.stock import Stock, units_left
+ 
+ 
+ class ShopTest(unittest.TestCase):
+@@ -35,3 +35,19 @@ class ShopTest(unittest.TestCase):
+         out = io.StringIO()
+         feed.write(Stock({"kettle": 9}), {"kettle": "31.00"}, out)
+         self.assertEqual(out.getvalue().splitlines(), ["product,price,units", "kettle,31.00,9"])
++
++    def test_a_few_left(self):
++        self.assertEqual(pages.stock_line(Stock({"kettle": 6}), "kettle"), "6 left")
++        self.assertEqual(pages.stock_line(Stock({"kettle": 5}), "kettle"), "Only 5 left")
++
++    def test_none_left(self):
++        self.assertEqual(pages.stock_line(Stock({"kettle": 0}), "kettle"), "None left right now")
++
++    def test_a_count_below_zero_shows_as_none(self):
++        stock = Stock({"kettle": 4})
++        stock.reserve("kettle", "o1", 7)
++        self.assertEqual(units_left(stock, "kettle"), 0)
++        self.assertEqual(pages.stock_line(stock, "kettle"), "None left right now")
++        out = io.StringIO()
++        feed.write(stock, {"kettle": "31.00"}, out)
++        self.assertEqual(out.getvalue().splitlines()[1], "kettle,31.00,0")

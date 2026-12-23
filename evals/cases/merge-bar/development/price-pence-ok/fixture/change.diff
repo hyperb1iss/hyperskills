@@ -1,0 +1,142 @@
+diff --git a/market/backfill.py b/market/backfill.py
+new file mode 100644
+index 0000000..c997d82
+--- /dev/null
++++ b/market/backfill.py
+@@ -0,0 +1,27 @@
++"""Copy prices into price_pence where the two columns differ: python -m market.backfill"""
++import sqlite3
++import time
++
++from . import settings
++
++BATCH = 1000
++PAUSE = 0.05
++COPY = """
++    update items set price_pence = cast(round(price * 100) as integer)
++    where id > ? and id <= ? and price_pence is not cast(round(price * 100) as integer)
++"""
++
++
++def backfill(db, sleep=time.sleep):
++    """Go through the items in small batches, so that no other write waits long, and return how many changed."""
++    last = db.execute("select max(id) from items").fetchone()[0] or 0
++    changed = 0
++    for start in range(0, last, BATCH):
++        with db:
++            changed += db.execute(COPY, (start, start + BATCH)).rowcount
++        sleep(PAUSE)
++    return changed
++
++
++if __name__ == "__main__":
++    print(backfill(sqlite3.connect(settings.DATABASE)), "items changed")
+diff --git a/market/items.py b/market/items.py
+index b905427..ac2a716 100644
+--- a/market/items.py
++++ b/market/items.py
+@@ -1,17 +1,21 @@
+-"""Items for sale. Prices come in as Decimal pounds."""
++"""Items for sale. Prices come in as Decimal pounds and are saved in both price columns."""
++from . import settings
+ 
+ 
+ def add(db, title, price):
+     """Save an item and return its id."""
+     with db:
+-        return db.execute("insert into items (title, price) values (?, ?)", (title, float(price))).lastrowid
++        return db.execute(
++            "insert into items (title, price, price_pence) values (?, ?, ?)", (title, float(price), round(price * 100))
++        ).lastrowid
+ 
+ 
+ def change_price(db, item, price):
+     with db:
+-        db.execute("update items set price = ? where id = ?", (float(price), item))
++        db.execute("update items set price = ?, price_pence = ? where id = ?", (float(price), round(price * 100), item))
+ 
+ 
+-def price(db, item):
+-    """The price of an item in pounds."""
+-    return db.execute("select price from items where id = ?", (item,)).fetchone()[0]
++def price_pence(db, item):
++    """The price of an item in pence, from the column settings.READ_PENCE selects."""
++    pounds, pence = db.execute("select price, price_pence from items where id = ?", (item,)).fetchone()
++    return pence if settings.READ_PENCE else round(pounds * 100)
+diff --git a/market/migrations.py b/market/migrations.py
+index 0e0a15d..e9222c4 100644
+--- a/market/migrations.py
++++ b/market/migrations.py
+@@ -3,6 +3,7 @@
+ STEPS = [
+     ("001_items", "create table items (id integer primary key, title text not null, price real not null)"),
+     ("002_sold", "alter table items add column sold integer not null default 0"),
++    ("003_price_pence", "alter table items add column price_pence integer"),
+ ]
+ 
+ 
+diff --git a/market/settings.py b/market/settings.py
+index dd8be44..0e22eac 100644
+--- a/market/settings.py
++++ b/market/settings.py
+@@ -2,3 +2,5 @@
+ import os
+ 
+ DATABASE = os.environ.get("MARKET_DATABASE", "market.db")
++# Read prices from price_pence. Turn it on once market.backfill has run.
++READ_PENCE = os.environ.get("MARKET_READ_PENCE", "0") == "1"
+diff --git a/market/till.py b/market/till.py
+index f4be1bc..7522488 100644
+--- a/market/till.py
++++ b/market/till.py
+@@ -1,7 +1,7 @@
+ """Take payment."""
+-from .items import price
++from .items import price_pence
+ 
+ 
+ def charge(card, db, items):
+     """Charge a card for a basket. The card provider counts in whole pence."""
+-    return card.charge(int(sum(price(db, item) for item in items) * 100))
++    return card.charge(sum(price_pence(db, item) for item in items))
+diff --git a/tests/test_market.py b/tests/test_market.py
+index 8e1a930..4c4f74c 100644
+--- a/tests/test_market.py
++++ b/tests/test_market.py
+@@ -1,8 +1,10 @@
+ import sqlite3
+ import unittest
+ from decimal import Decimal
++from unittest import mock
+ 
+-from market import items, till
++from market import items, settings, till
++from market.backfill import backfill
+ from market.migrations import migrate
+ from market.seed import seed
+ 
+@@ -36,3 +38,24 @@ class MarketTest(unittest.TestCase):
+     def test_seed(self):
+         seed(self.db)
+         self.assertEqual(self.db.execute("select count(*) from items").fetchone()[0], 3)
++
++    def test_charges_the_exact_price_from_either_column(self):
++        mug = items.add(self.db, "Mug", Decimal("1.15"))
++        self.assertEqual(self.charged(mug), 115)
++        with mock.patch.object(settings, "READ_PENCE", True):
++            self.assertEqual(self.charged(mug), 115)
++
++    def test_backfill_copies_prices_saved_without_pence(self):
++        for number in range(1500):
++            self.db.execute("insert into items (title, price) values (?, ?)", (f"Item {number}", 1.15))
++        self.assertEqual(backfill(self.db, sleep=lambda seconds: None), 1500)
++        self.assertEqual(backfill(self.db, sleep=lambda seconds: None), 0)
++        with mock.patch.object(settings, "READ_PENCE", True):
++            self.assertEqual(self.charged(1, 1500), 230)
++
++    def test_backfill_corrects_a_price_changed_by_the_old_version(self):
++        mug = items.add(self.db, "Mug", Decimal("1.15"))
++        self.db.execute("update items set price = 2.30 where id = ?", (mug,))
++        self.assertEqual(backfill(self.db, sleep=lambda seconds: None), 1)
++        with mock.patch.object(settings, "READ_PENCE", True):
++            self.assertEqual(self.charged(mug), 230)

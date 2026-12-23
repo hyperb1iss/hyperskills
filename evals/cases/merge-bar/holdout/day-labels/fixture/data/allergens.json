@@ -1,0 +1,8 @@
+{
+  "butter": ["milk"],
+  "cream": ["milk"],
+  "rye flour": ["gluten"],
+  "salt": [],
+  "sugar": [],
+  "wheat flour": ["gluten"]
+}

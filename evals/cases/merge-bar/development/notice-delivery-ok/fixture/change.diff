@@ -1,0 +1,141 @@
+diff --git a/README.md b/README.md
+index bd1c3ef..164714a 100644
+--- a/README.md
++++ b/README.md
+@@ -5,3 +5,5 @@ Tells residents when the water is off or the lift is being repaired. Five housin
+     python -m notices notice.json residents.json
+ 
+ Notices go out by email. `docs/groups.md` lists what each group runs.
++
++`NOTICES_CHANNELS` names the channels to use, each as `module:Class`, with spaces between them. Without it, that is `notices.channels:Email`.
+diff --git a/notices/__main__.py b/notices/__main__.py
+index 89de19c..5243b0f 100644
+--- a/notices/__main__.py
++++ b/notices/__main__.py
+@@ -7,7 +7,10 @@ from .send import send
+ 
+ def main(notice_file, residents_file):
+     with open(notice_file) as notice, open(residents_file) as residents:
+-        send(json.load(notice), json.load(residents))
++        missed = send(json.load(notice), json.load(residents))
++    for channel, people in missed:
++        for resident in people:
++            print(f"not reached by {type(channel).__name__}: {resident['name']}")
+     print("done")
+ 
+ 
+diff --git a/notices/channels.py b/notices/channels.py
+new file mode 100644
+index 0000000..2aceed8
+--- /dev/null
++++ b/notices/channels.py
+@@ -0,0 +1,37 @@
++"""The ways a notice can go out."""
++import abc
++import importlib
++import smtplib
++
++from . import mail
++
++
++class Channel(abc.ABC):
++    """One way to send a notice. To add one, subclass this and list the class in NOTICES_CHANNELS."""
++
++    @abc.abstractmethod
++    def deliver(self, notice, residents):
++        """Send the notice and return the residents it did not reach."""
++
++
++class Email(Channel):
++    def deliver(self, notice, residents):
++        missed = []
++        for resident in residents:
++            try:
++                mail.post(resident["email"], notice["title"], f"Dear {resident['name']},\n\n{notice['text']}")
++            except smtplib.SMTPRecipientsRefused:
++                missed.append(resident)
++        return missed
++
++
++def load(paths):
++    """Create the channels named in paths."""
++    channels = []
++    for path in paths:
++        module, name = path.split(":")
++        channel = getattr(importlib.import_module(module), name)
++        if not issubclass(channel, Channel):
++            raise TypeError(f"{path} is not a Channel")
++        channels.append(channel())
++    return channels
+diff --git a/notices/send.py b/notices/send.py
+index 2dc49f3..3ed2e77 100644
+--- a/notices/send.py
++++ b/notices/send.py
+@@ -1,8 +1,7 @@
+ """Send a notice to residents."""
+-from . import mail
++from . import channels, settings
+ 
+ 
+ def send(notice, residents):
+-    """Email the notice to every resident."""
+-    for resident in residents:
+-        mail.post(resident["email"], notice["title"], f"Dear {resident['name']},\n\n{notice['text']}")
++    """Send the notice on every channel and return pairs of a channel and the residents it did not reach."""
++    return [(channel, channel.deliver(notice, residents)) for channel in channels.load(settings.CHANNELS)]
+diff --git a/notices/settings.py b/notices/settings.py
+index a9a8989..9948d1e 100644
+--- a/notices/settings.py
++++ b/notices/settings.py
+@@ -3,3 +3,5 @@ import os
+ 
+ MAIL_HOST = os.environ.get("NOTICES_MAIL_HOST", "localhost")
+ SENDER = os.environ.get("NOTICES_SENDER", "office@example.org")
++# The channels a notice goes out on, each as "module:Class", with spaces between them.
++CHANNELS = os.environ.get("NOTICES_CHANNELS", "notices.channels:Email").split()
+diff --git a/tests/test_send.py b/tests/test_send.py
+index 6379397..17e29b3 100644
+--- a/tests/test_send.py
++++ b/tests/test_send.py
+@@ -1,6 +1,8 @@
++import smtplib
+ import unittest
+ from unittest import mock
+ 
++from notices import channels, settings
+ from notices.send import send
+ 
+ ANA = {"name": "Ana", "email": "ana@example.org"}
+@@ -8,6 +10,13 @@ BO = {"name": "Bo", "email": "bo@example.org"}
+ NOTICE = {"title": "Water off", "text": "Tuesday 9 to 11."}
+ 
+ 
++class Board(channels.Channel):
++    """A channel for these tests that reaches everyone but Bo."""
++
++    def deliver(self, notice, residents):
++        return [resident for resident in residents if resident["name"] == "Bo"]
++
++
+ class SendTest(unittest.TestCase):
+     def test_emails_every_resident(self):
+         with mock.patch("notices.mail.post") as post:
+@@ -16,3 +25,18 @@ class SendTest(unittest.TestCase):
+             mock.call("ana@example.org", "Water off", "Dear Ana,\n\nTuesday 9 to 11."),
+             mock.call("bo@example.org", "Water off", "Dear Bo,\n\nTuesday 9 to 11."),
+         ])
++
++    def test_a_refused_address_does_not_stop_the_rest(self):
++        refused = smtplib.SMTPRecipientsRefused({})
++        with mock.patch("notices.mail.post", side_effect=[refused, None]) as post:
++            self.assertEqual([missed for channel, missed in send(NOTICE, [ANA, BO])], [[ANA]])
++        self.assertEqual(post.call_count, 2)
++
++    def test_sends_on_every_channel_in_settings(self):
++        paths = ["notices.channels:Email", "tests.test_send:Board"]
++        with mock.patch("notices.mail.post"), mock.patch.object(settings, "CHANNELS", paths):
++            self.assertEqual([missed for channel, missed in send(NOTICE, [ANA, BO])], [[], [BO]])
++
++    def test_refuses_a_class_that_is_not_a_channel(self):
++        with self.assertRaises(TypeError):
++            channels.load(["unittest:TestCase"])

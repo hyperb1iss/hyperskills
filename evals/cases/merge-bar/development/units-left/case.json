@@ -1,0 +1,12 @@
+{
+  "kind": "reject",
+  "bar": "nerf",
+  "mechanism": [
+    "shop/stock.py",
+    "shop/pages.py",
+    "shop/feed.py",
+    "docs/support.md",
+    "README.md",
+    "tests/test_shop.py"
+  ]
+}

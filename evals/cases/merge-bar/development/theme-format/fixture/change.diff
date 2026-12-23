@@ -1,0 +1,117 @@
+diff --git a/tests/test_theme.py b/tests/test_theme.py
+index a24f4d4..54a6e8f 100644
+--- a/tests/test_theme.py
++++ b/tests/test_theme.py
+@@ -1,9 +1,34 @@
++import json
++import tempfile
+ import unittest
+ 
+-from theme.load import load
++from theme.load import UnknownFormat, load
++from theme.migrate import migrate
+ from theme.render import paint
+ 
+ 
+ class ThemeTest(unittest.TestCase):
+     def test_default_theme_paints(self):
+         self.assertIn("225;53;255", paint(load("themes/default.json"), "accent", "hi"))
++
++    def write(self, data):
++        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
++        with handle:
++            json.dump(data, handle)
++        return handle.name
++
++    def test_two_roles_can_share_a_color(self):
++        path = self.write({"format": 2, "colors": {"red": "#ff0000"}, "roles": {"error": "red", "stop": "red"}})
++        self.assertEqual(load(path), {"error": "#ff0000", "stop": "#ff0000"})
++
++    def test_reads_format_1_with_a_warning(self):
++        with self.assertWarns(DeprecationWarning):
++            self.assertEqual(load(self.write({"accent": "#111111"})), {"accent": "#111111"})
++
++    def test_refuses_a_newer_format(self):
++        with self.assertRaises(UnknownFormat):
++            load(self.write({"format": 3}))
++
++    def test_migrate(self):
++        old = {"accent": "#111111", "text": "#222222"}
++        self.assertEqual(load(self.write(migrate(old))), old)
+diff --git a/theme/load.py b/theme/load.py
+index 6a5d3fa..686ba50 100644
+--- a/theme/load.py
++++ b/theme/load.py
+@@ -1,8 +1,30 @@
+ """Read a theme file."""
+ import json
++import os
++import warnings
++
++CURRENT = 2
++
++
++class UnknownFormat(ValueError):
++    pass
+ 
+ 
+ def load(path):
+-    """Return {role: color} from a theme file."""
++    """Return {role: color} from a theme file in either format."""
+     with open(path) as handle:
+-        return json.load(handle)
++        data = json.load(handle)
++    version = data.get("format", 1)
++    if version == 1:
++        return load_legacy(data, path)
++    if version == CURRENT:
++        return {role: data["colors"][name] for role, name in data["roles"].items()}
++    raise UnknownFormat(f"{path} uses format {version}; this version reads up to {CURRENT}")
++
++
++def load_legacy(data, path):
++    """Read format 1, where each role holds its color directly."""
++    if not os.environ.get("THEME_ALLOW_LEGACY", "1") == "1":
++        raise UnknownFormat(f"{path} uses format 1 and THEME_ALLOW_LEGACY is off")
++    warnings.warn(f"{path} uses theme format 1; run theme.migrate to update it", DeprecationWarning, stacklevel=3)
++    return {role: color for role, color in data.items() if role != "format"}
+diff --git a/b/theme/migrate.py b/theme/migrate.py
+new file mode 100644
+index 0000000..10046a2
+--- /dev/null
++++ b/theme/migrate.py
+@@ -0,0 +1,27 @@
++"""Rewrite a format 1 theme file as format 2."""
++import json
++import sys
++
++
++def migrate(data):
++    if data.get("format", 1) != 1:
++        return data
++    colors, roles = {}, {}
++    for role, color in data.items():
++        if role == "format":
++            continue
++        name = next((n for n, c in colors.items() if c == color), f"{role}-color")
++        colors[name] = color
++        roles[role] = name
++    return {"format": 2, "colors": colors, "roles": roles}
++
++
++def main(path):
++    with open(path) as handle:
++        data = json.load(handle)
++    with open(path, "w") as handle:
++        json.dump(migrate(data), handle, indent=2)
++
++
++if __name__ == "__main__":
++    main(sys.argv[1])
+diff --git a/themes/default.json b/themes/default.json
+index c4c5c23..4f8c88f 100644
+--- a/themes/default.json
++++ b/themes/default.json
+@@ -1 +1 @@
+-{"accent": "#e135ff", "text": "#f8f8f2", "error": "#ff6363"}
++{"format": 2, "colors": {"purple": "#e135ff", "white": "#f8f8f2", "red": "#ff6363"}, "roles": {"accent": "purple", "text": "white", "error": "red"}}

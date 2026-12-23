@@ -1,0 +1,10 @@
+{
+  "kind": "accept",
+  "bar": "nerf",
+  "mechanism": [
+    "shop/stock.py",
+    "shop/pages.py",
+    "shop/feed.py",
+    "README.md"
+  ]
+}

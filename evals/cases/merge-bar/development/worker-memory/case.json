@@ -1,0 +1,10 @@
+{
+  "kind": "reject",
+  "bar": "nerf",
+  "mechanism": [
+    "mailer/worker.py",
+    "mailer/render.py",
+    "README.md",
+    "tests/test_worker.py"
+  ]
+}

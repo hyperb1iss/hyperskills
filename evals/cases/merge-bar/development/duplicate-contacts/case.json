@@ -1,0 +1,10 @@
+{
+  "kind": "reject",
+  "bar": "beside-the-problem",
+  "mechanism": [
+    "contacts/merge.py",
+    "contacts/schedule.py",
+    "contacts/store.py",
+    "contacts/entry.py"
+  ]
+}

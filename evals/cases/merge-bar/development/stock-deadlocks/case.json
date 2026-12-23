@@ -1,0 +1,10 @@
+{
+  "kind": "reject",
+  "bar": "nerf",
+  "mechanism": [
+    "stock/settings.py",
+    "stock/importer.py",
+    "stock/moves.py",
+    "README.md"
+  ]
+}

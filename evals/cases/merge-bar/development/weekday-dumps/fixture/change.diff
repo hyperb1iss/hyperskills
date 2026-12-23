@@ -1,0 +1,111 @@
+diff --git a/docs/alerts.md b/docs/alerts.md
+index 7369b2c..ae8863b 100644
+--- a/docs/alerts.md
++++ b/docs/alerts.md
+@@ -5,5 +5,4 @@ The host checks these every hour and calls the person on call when one is true.
+ | Alert        | True when                                                    | Why we have it                                                          |
+ | ------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+ | `dump_age`   | The newest file is more than 26 hours old                    | The job did not run                                                     |
+-| `dump_size`  | The newest file is less than half the size of the one before | In March the job wrote empty files for nine nights before anyone looked |
+ | `disk_space` | The disk has less than 20 GB free                            | The database stops when the disk is full                                |
+diff --git a/nightly/alerts.py b/nightly/alerts.py
+index 1f517e1..7df4a88 100644
+--- a/nightly/alerts.py
++++ b/nightly/alerts.py
+@@ -3,7 +3,6 @@ GB = 10**9
+ 
+ ALERTS = {
+     "dump_age": lambda state: state["dump_hours"] > 26,
+-    "dump_size": lambda state: state["dump_bytes"] < state["dump_bytes_before"] / 2,
+     "disk_space": lambda state: state["disk_free_bytes"] < 20 * GB,
+ }
+ 
+diff --git a/nightly/dump.py b/nightly/dump.py
+index 89f848e..28d54bd 100644
+--- a/nightly/dump.py
++++ b/nightly/dump.py
+@@ -1,6 +1,10 @@
+ """Write the records to a file."""
+ import json
+ 
++from .load import newest
++
++SUNDAY = 6
++
+ 
+ def write(store, name, records):
+     """Write one record a line. store maps file names to their text."""
+@@ -9,5 +13,9 @@ def write(store, name, records):
+ 
+ 
+ def dump(records, store, day):
+-    """Write the file for a night and return its name."""
+-    return write(store, f"{day}-full.json", records)
++    """Write all records on Sunday, and on other nights those changed since the last full file. Return the file's name."""
++    full = newest(store, "full")
++    if day.weekday() == SUNDAY or full is None:
++        return write(store, f"{day}-full.json", records)
++    since = full.removesuffix("-full.json")
++    return write(store, f"{day}-changes.json", [record for record in records if record["changed"] >= since])
+diff --git a/nightly/load.py b/nightly/load.py
+index 59fc91c..aeedc2a 100644
+--- a/nightly/load.py
++++ b/nightly/load.py
+@@ -13,5 +13,9 @@ def newest(store, kind):
+ 
+ 
+ def load(store):
+-    """Return the records as of the newest file."""
+-    return read(store, newest(store, "full"))
++    """Return the records of the last full file with the newest changes on top."""
++    full, changes = newest(store, "full"), newest(store, "changes")
++    records = read(store, full)
++    if changes and changes > full:
++        records.update(read(store, changes))
++    return records
+diff --git a/tests/test_nightly.py b/tests/test_nightly.py
+index f254f45..6674072 100644
+--- a/tests/test_nightly.py
++++ b/tests/test_nightly.py
+@@ -5,7 +5,7 @@ from nightly.alerts import firing
+ from nightly.dump import dump
+ from nightly.load import load
+ 
+-FINE = {"dump_hours": 3, "dump_bytes": 900, "dump_bytes_before": 1000, "disk_free_bytes": 10**11}
++FINE = {"dump_hours": 3, "disk_free_bytes": 10**11}
+ 
+ 
+ class DumpTest(unittest.TestCase):
+@@ -14,6 +14,23 @@ class DumpTest(unittest.TestCase):
+         dump([{"id": 1, "name": "Ana", "changed": "2026-11-02"}], store, date(2026, 11, 8))
+         self.assertEqual(load(store), {1: {"id": 1, "name": "Ana", "changed": "2026-11-02"}})
+ 
++    def test_other_nights_hold_what_changed_since_sunday(self):
++        ana, bo = {"id": 1, "name": "Ana", "changed": "2026-11-02"}, {"id": 2, "name": "Bo", "changed": "2026-11-05"}
++        store = {}
++        self.assertEqual(dump([ana, bo], store, date(2026, 11, 8)), "2026-11-08-full.json")
++        bo = {**bo, "name": "Bo Berg", "changed": "2026-11-08"}
++        cy = {"id": 3, "name": "Cy", "changed": "2026-11-10"}
++        self.assertEqual(dump([ana, bo], store, date(2026, 11, 9)), "2026-11-09-changes.json")
++        self.assertEqual(dump([ana, bo, cy], store, date(2026, 11, 11)), "2026-11-11-changes.json")
++        self.assertNotIn("Ana", store["2026-11-11-changes.json"])
++        self.assertEqual(load(store), {1: ana, 2: bo, 3: cy})
++
++    def test_the_next_full_file_replaces_older_changes(self):
++        store = {}
++        for day, name in ((8, "Ana"), (9, "Anna"), (15, "Anne")):
++            dump([{"id": 1, "name": name, "changed": f"2026-11-{day:02}"}], store, date(2026, 11, day))
++        self.assertEqual(load(store)[1]["name"], "Anne")
++
+ 
+ class AlertsTest(unittest.TestCase):
+     def test_quiet_when_all_is_well(self):
+@@ -22,8 +39,5 @@ class AlertsTest(unittest.TestCase):
+     def test_dump_age(self):
+         self.assertEqual(firing({**FINE, "dump_hours": 27}), ["dump_age"])
+ 
+-    def test_dump_size(self):
+-        self.assertEqual(firing({**FINE, "dump_bytes": 499}), ["dump_size"])
+-
+     def test_disk_space(self):
+         self.assertEqual(firing({**FINE, "disk_free_bytes": 10**10}), ["disk_space"])

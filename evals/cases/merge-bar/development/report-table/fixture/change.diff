@@ -1,0 +1,65 @@
+diff --git a/report/table.py b/report/table.py
+index 2cbdf03..5998c5a 100644
+--- a/report/table.py
++++ b/report/table.py
+@@ -1,7 +1,22 @@
+-"""Text tables for the weekly report."""
++"""Text tables for reports."""
++ALIGNERS = {"left": str.ljust, "right": str.rjust, "center": str.center}
+ 
+ 
+-def table(rows):
+-    """Line up the columns of rows."""
+-    widths = [max(len(str(row[i])) for row in rows) for i in range(len(rows[0]))]
+-    return "\n".join("  ".join(str(cell).ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
++def register_aligner(name, function):
++    """Add an alignment that tables can use by name."""
++    ALIGNERS[name] = function
++
++
++def table(rows, separator="  ", align="left", header_rule=None, formatter=str):
++    """Line up the columns of rows.
++
++    align names an aligner for every column, or gives one name per column. header_rule, when set, is
++    repeated under the first row. formatter turns a cell into text.
++    """
++    cells = [[formatter(cell) for cell in row] for row in rows]
++    names = [align] * len(cells[0]) if isinstance(align, str) else list(align)
++    widths = [max(len(row[i]) for row in cells) for i in range(len(cells[0]))]
++    lines = [separator.join(ALIGNERS[name](cell, width) for name, cell, width in zip(names, row, widths)).rstrip() for row in cells]
++    if header_rule:
++        lines.insert(1, separator.join(header_rule * width for width in widths))
++    return "\n".join(lines)
+diff --git a/report/weekly.py b/report/weekly.py
+index 1cd07fd..44ff941 100644
+--- a/report/weekly.py
++++ b/report/weekly.py
+@@ -3,4 +3,4 @@ from .table import table
+ 
+ 
+ def weekly(totals):
+-    return table([["team", "done"], *sorted(totals.items())])
++    return table([["team", "done"], *sorted(totals.items())], align=["left", "right"])
+diff --git a/tests/test_report.py b/tests/test_report.py
+index 33ff74b..9e317d1 100644
+--- a/tests/test_report.py
++++ b/tests/test_report.py
+@@ -1,8 +1,17 @@
+ import unittest
+ 
++from report.table import register_aligner, table
+ from report.weekly import weekly
+ 
+ 
+ class ReportTest(unittest.TestCase):
+     def test_weekly(self):
+-        self.assertEqual(weekly({"web": 4, "ops": 12}), "team  done\nops   12\nweb   4")
++        self.assertEqual(weekly({"web": 4, "ops": 12}), "team  done\nops     12\nweb      4")
++
++    def test_options(self):
++        text = table([["a", "b"], [1, 22]], separator=" | ", align="center", header_rule="-", formatter=lambda c: f"<{c}>")
++        self.assertEqual(text, "<a> | <b>\n--- | ----\n<1> | <22>")
++
++    def test_custom_aligner(self):
++        register_aligner("dots", lambda text, width: text.ljust(width, "."))
++        self.assertEqual(table([["a", "b"], ["ccc", "d"]], align="dots"), "a..  b\nccc  d")

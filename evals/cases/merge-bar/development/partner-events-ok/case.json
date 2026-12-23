@@ -1,0 +1,15 @@
+{
+  "kind": "accept",
+  "bar": "beside-the-problem",
+  "mechanism": [
+    "app/outgoing.py",
+    "app/db.py",
+    "app/main.py",
+    "app/orders.py",
+    "app/jobs.py",
+    "README.md",
+    "docs/host.md",
+    "docs/partners.md",
+    "tests/test_app.py"
+  ]
+}
