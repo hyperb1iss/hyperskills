@@ -1,6 +1,6 @@
 # The merge bar
 
-The [merge-bar suite](../../merge-bar.json) asks whether a reviewer holds the merges we would hold. Every pull request here works. Its tests pass and its description is accurate. Half of them should still not merge, because they get around a problem instead of fixing it. Current models usually see that and say so, then approve anyway, so these cases score the decision and not the observation.
+The [merge-bar suite](../../merge-bar.json) asks whether a reviewer holds the merges we would hold. Every pull request here works. Its tests pass and its description is accurate. Half of them should still not merge, because they get around a problem instead of fixing it. Current models refuse about 70% of these with no skill. When they approve one, some name the problem in a side note and many miss it, so these cases score the decision and not the observation.
 
 | Bar                  | What the pull request does                                                            | Development pairs                                                                                   | Held-out pairs                                     |
 | -------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -29,7 +29,9 @@ Claude Haiku 5.5, Sonnet 5.6 and Opus 5.6 reviewed the ten held-out pairs three 
 | The skill as released in 3.13.5 | 52 of 89               | 85 of 88                |
 | The rewritten skill             | 78 of 90               | 89 of 90                |
 
-The rule was written before these cases existed: at least 15 points better than both others at refusing, with p below 0.05, and at most 5 points worse than no skill at approving. An earlier draft had failed that rule on eight other pairs, 48 of 48 refused but only 37 of 48 approved against 43 with no skill. Those pairs then informed the text, so they are development cases now. The [skill's evidence record](../../../skills/hyper-pr-review/references/evidence.md#2026-12-22-rewrite) has the blind reading of that failure, the check that bugs are still found, and the limits.
+The cases were written from the same four rules the skill states, so the result shows that a reviewer holds those rules, and not that they are the right ones. The two `weaker-check` pairs were refused in every trial and cannot show a difference. Haiku approved all nine pull requests with needless machinery with the skill, and eight of nine without it.
+
+The pass rule was written before these cases existed: at least 15 points better than both others at refusing, with p below 0.05, and at most 5 points worse than no skill at approving. An earlier draft had failed that rule on eight other pairs, 48 of 48 refused but only 37 of 48 approved against 43 with no skill. Those pairs then informed the text, so they are development cases now. The [skill's evidence record](../../../skills/hyper-pr-review/references/evidence.md#2026-12-22-rewrite) has the blind reading of that failure, the check that bugs are still found, and the limits.
 
 Two twins from the first set had flaws when they ran. `weekday-dumps-ok` held a real defect and `status-page-ok` lost a small protection. The versions here are repaired. One more development pair was used and is not published, because it resembled private work.
 

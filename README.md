@@ -55,20 +55,23 @@ The plugin is only skills: no hooks, no MCP servers, no bundled agents. In Claud
 
 ## Does it work?
 
-![Bar chart of results with no skill and with the skill. Fixing every copy of a reported bug, implement: 44% and 96%. Refusing the right pull requests, hyper-pr-review: 82% and 93%. Carrying a pull request all the way through, super-good-pr: 69% and 94%. Rewriting or untangling Git history, git: 83% and 87%.](docs/images/results.png)
+![Bar chart of results with no skill and with the skill. Fixing every copy of a reported bug, implement: 44% and 96%. Making the right merge call, hyper-pr-review: 82% and 93%. Carrying a pull request all the way through, super-good-pr: 69% and 94%. Rewriting or untangling Git history, git: 83% and 87%.](docs/images/results.png)
 
 | Skill             | The test                                                                                              | No skill   | With the skill |
 | ----------------- | ----------------------------------------------------------------------------------------------------- | ---------- | -------------- |
 | `implement`       | One symptom is reported. Every copy of the mistake gets fixed, and the look-alike code is left alone. | 21 of 48   | 46 of 48       |
-| `hyper-pr-review` | Working code that only hides a problem is refused. A look-alike with a good reason is approved.       | 148 of 180 | 167 of 180     |
+| `hyper-pr-review` | Refuse working code that hides a problem or serves nobody. Approve a look-alike with a good reason.   | 148 of 180 | 167 of 180     |
 | `super-good-pr`   | Open, rework or land a pull request. Every step the request covers is done, and nothing beyond it.    | 22 of 32   | 30 of 32       |
 | `git`             | Rebases, conflicts, and tracing a regression to its commit.                                           | 25 of 30   | 26 of 30       |
 
-`implement` is a clear gain. An earlier batch went the same way, 24 of 24 against 20 of 24, but most of its trials passed without the skill too. `hyper-pr-review` is a clear gain at one thing, the decision to merge. It refused 78 of 90 pull requests that should not merge, against 62 with no skill, and approved 89 of 90 that should, against 86. Every miss came from the smallest model. It does not find more bugs, because current models find about as many without it. `super-good-pr` looks like a gain, though that batch was a pilot that fell short of the bar we had set. A larger batch compared only two versions of the skill, and most of the improvement there was on Codex. `git` is a tie, because the models already passed most of those tasks.
+- **`implement` is a clear gain.** An earlier batch went the same way, 24 of 24 against 20 of 24, but most of its trials passed without the skill too.
+- **`hyper-pr-review` is a clear gain at one thing, the decision to merge.** It refused 78 of 90 pull requests that should not merge, against 62 with no skill, and approved 89 of 90 that should, against 86. With the skill, every miss came from the smallest model, which still approved all the needless machinery. The cases were written from the same four rules the skill states, so this shows that a reviewer holds those rules and not that they are the right ones. It does not find more bugs, because current models find about as many without it.
+- **`super-good-pr` looks like a gain**, though that batch was a pilot that fell short of the bar we had set. A larger batch compared only two versions of the skill, and most of the improvement there was on Codex.
+- **`git` is a tie**, because the models already passed most of those tasks.
 
-Each trial is one request in a small synthetic project, nearly always at low effort, where a skill has the most room to matter. The skill was loaded in advance, so these numbers measure its text and not whether the agent opens it, which is [a separate test](evals/field/README.md#routing). The review row ran Claude Haiku 5.5, Sonnet 5.6 and Opus 5.6 on its current text. The others ran Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.3 Astra, and those three skills have been edited since. All of it is from December 2026.
+Each trial is one request in a small synthetic project, nearly always at low effort, where a skill has the most room to matter. The skill was loaded in advance, so these numbers measure its text and not whether the agent opens it, which is [a separate test](evals/field/README.md#routing). The review row used the skill's current text with Claude Haiku 5.5, Sonnet 5.6 and Opus 5.6. The others ran Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.3 Astra, and those three skills have been edited since. All of it is from December 2026.
 
-The review skill earned its row on the second try. Up to 3.13.5 it taught a review procedure, which made no measurable difference. The first rewrite refused all the right pull requests but also held up good ones, so it was never released. The other ten skills have no controlled result of this kind.
+The review skill earned its row on the second try. Up to 3.13.5 it taught a review procedure, which helped with neither bugs nor merge decisions ([the comparison](evals/cases/merge-bar/README.md#result-2026-12-22)). The first rewrite refused all the right pull requests but also held up good ones, so it was never released. The other ten skills have no controlled result of this kind.
 
 The [field cases](evals/field/README.md) hold the method and full tables for `implement` and `super-good-pr`, and the [merge-bar cases](evals/cases/merge-bar/README.md) do the same for `hyper-pr-review`. The Git cases are not published, because the Claude models passed nearly all of them with no skill. Their result and its limits are in [that skill's notes](skills/git/references/evidence.md).
 
