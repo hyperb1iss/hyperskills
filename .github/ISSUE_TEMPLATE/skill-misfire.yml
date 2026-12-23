@@ -1,0 +1,43 @@
+name: A skill misfired
+description: The wrong skill opened, none opened, or a skill made the result worse.
+labels: [skill-misfire]
+body:
+  - type: input
+    id: skill
+    attributes:
+      label: Which skill?
+      description: The one that opened, or the one you expected.
+      placeholder: implement
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - It opened when it should not have
+        - It did not open when it should have
+        - It opened and made the result worse
+        - It is out of date or incorrect
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: What did you ask for?
+      description: Your request as you typed it, with anything private removed. The exact words matter, because they decide which skill opens.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did the agent do, and what did you want instead?
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host, model and hyperskills version
+      placeholder: Claude Code 2.1.356, Claude Opus 5.6, hyperskills 3.13.5
+    validations:
+      required: true
