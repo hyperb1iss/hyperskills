@@ -55,20 +55,21 @@ The plugin is only skills: no hooks, no MCP servers, no bundled agents. In Claud
 
 ## Does it work?
 
-![Bar chart of results with no skill and with the skill. Fixing every copy of a reported bug, implement: 44% and 96%. Carrying a pull request all the way through, super-good-pr: 69% and 94%. Rewriting or untangling Git history, git: 83% and 87%. Finding the defects in a large pull request, hyper-pr-review: 64% and 58%.](docs/images/results.png)
+![Bar chart of results with no skill and with the skill. Fixing every copy of a reported bug, implement: 44% and 96%. Carrying a pull request all the way through, super-good-pr: 69% and 94%. Rewriting or untangling Git history, git: 83% and 87%.](docs/images/results.png)
 
-| Skill             | The test                                                                                              | No skill       | With the skill |
-| ----------------- | ----------------------------------------------------------------------------------------------------- | -------------- | -------------- |
-| `implement`       | One symptom is reported. Every copy of the mistake gets fixed, and the look-alike code is left alone. | 21 of 48       | 46 of 48       |
-| `super-good-pr`   | Open, rework or land a pull request. Every step the request covers is done, and nothing beyond it.    | 22 of 32       | 30 of 32       |
-| `git`             | Rebases, conflicts, and tracing a regression to its commit.                                           | 25 of 30       | 26 of 30       |
-| `hyper-pr-review` | Find the three defects planted in each of two pull requests, about 780 diff lines apiece.             | 23 of 36 found | 21 of 36 found |
+| Skill           | The test                                                                                              | No skill | With the skill |
+| --------------- | ----------------------------------------------------------------------------------------------------- | -------- | -------------- |
+| `implement`     | One symptom is reported. Every copy of the mistake gets fixed, and the look-alike code is left alone. | 21 of 48 | 46 of 48       |
+| `super-good-pr` | Open, rework or land a pull request. Every step the request covers is done, and nothing beyond it.    | 22 of 32 | 30 of 32       |
+| `git`           | Rebases, conflicts, and tracing a regression to its commit.                                           | 25 of 30 | 26 of 30       |
 
-`implement` is a clear gain. An earlier batch went the same way, 24 of 24 against 20 of 24, but most of its trials passed without the skill too. `super-good-pr` looks like a gain, though that batch was a pilot that fell short of the bar we had set. A larger batch compared only two versions of the skill, and most of the improvement there was on Codex. The last two are ties: the models already passed most of those Git tasks, and we have not yet shown that the review skill finds more.
+`implement` is a clear gain. An earlier batch went the same way, 24 of 24 against 20 of 24, but most of its trials passed without the skill too. `super-good-pr` looks like a gain, though that batch was a pilot that fell short of the bar we had set. A larger batch compared only two versions of the skill, and most of the improvement there was on Codex. `git` is a tie, because the models already passed most of those tasks.
 
-Each trial is one request in a small synthetic project, nearly always at low effort, where a skill has the most room to matter. The skill was loaded in advance, so these numbers measure its text and not whether the agent opens it, which is [a separate test](evals/field/README.md#routing). The first three rows ran Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.3 Astra in December 2026. The review row ran Claude Sonnet 5.5 and Haiku 5.5 in November. All four skills have been edited since, the review skill most of all. The other ten have no controlled result of this kind.
+Each trial is one request in a small synthetic project, nearly always at low effort, where a skill has the most room to matter. The skill was loaded in advance, so these numbers measure its text and not whether the agent opens it, which is [a separate test](evals/field/README.md#routing). These ran Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.3 Astra in December 2026, and all three skills have been edited since.
 
-The [field cases](evals/field/README.md) hold the method and full tables for the first two rows, and the [review record](evals/cases/review/README.md) covers the last. The Git cases are not published, because the Claude models passed nearly all of them with no skill. Their result and its limits are in [that skill's notes](skills/git/references/evidence.md).
+`hyper-pr-review` is missing from the chart because the version we tested no longer ships. In November, on older models, its predecessor found 43 of 66 planted defects and reviewers with no skill found 45, which is no measurable difference. It has since been rewritten to under half the length, and the new version has not been compared yet. The other ten skills have no controlled result of this kind.
+
+The [field cases](evals/field/README.md) hold the method and full tables for the first two rows, and the [review record](evals/cases/review/README.md) covers the November runs. The Git cases are not published, because the Claude models passed nearly all of them with no skill. Their result and its limits are in [that skill's notes](skills/git/references/evidence.md).
 
 ## The skills
 

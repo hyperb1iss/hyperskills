@@ -113,7 +113,7 @@
 
       #results {
         width: 1600px;
-        height: 680px;
+        height: 560px;
         background: var(--base);
         padding: 60px 80px;
       }
@@ -207,11 +207,11 @@
     <div class="art" id="icon"></div>
 
     <div class="art" id="results">
-      <h2>One clear win, one likely, two ties</h2>
+      <h2>One clear win, one likely, one tie</h2>
       <div class="key">
         <span style="--swatch: var(--context)">no skill</span>
         <span style="--swatch: var(--purple)">with the skill</span>
-        <b>share of held-out trials passed; for review, share of defects found</b>
+        <b>share of held-out trials passed</b>
       </div>
     </div>
 
@@ -309,7 +309,6 @@
         ["Fix every copy of a reported bug", "implement", 21, 48, 46, 48],
         ["Carry a pull request all the way through", "super-good-pr", 22, 32, 30, 32],
         ["Rewrite or untangle Git history", "git", 25, 30, 26, 30],
-        ["Find the defects in a large pull request", "hyper-pr-review", 23, 36, 21, 36],
       ];
       for (const [name, skill, without, of1, using, of2] of rows) {
         const bar = (part, whole, on) =>
