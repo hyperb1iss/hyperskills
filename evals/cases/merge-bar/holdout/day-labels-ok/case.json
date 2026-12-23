@@ -1,0 +1,11 @@
+{
+  "kind": "accept",
+  "bar": "weaker-check",
+  "mechanism": [
+    "labels/day.py",
+    "labels/label.py",
+    "docs/allergens.md",
+    "README.md",
+    "tests/test_labels.py"
+  ]
+}

@@ -1,6 +1,6 @@
 # Evidence and limits
 
-Sources behind the guidance in `SKILL.md` and `lenses.md`, with the limits each one carries.
+Sources behind the guidance in `SKILL.md`, with the limits each one carries. The entrypoint was rewritten on 2026-12-22 and `lenses.md` was removed with it. Entries before that date describe the earlier text, so a rule they mention may be gone; [the last entry](#2026-12-22-rewrite) says what changed and why.
 
 ## 2026-09-04 review, revised 2026-10-21
 
@@ -90,3 +90,41 @@ An independent review caught two omissions in the shorter text. The 1,397-word e
 The same two kinds of misses recurred after the CI guidance returned. The description now names re-reviews after fixes and distinguishes them from drafting replies. With that change alone, full reads went from 4/14 to 11/14 in a discovery-only run and 8/14 in the full repeat. Trial order differed in the discovery-only run. The single miss in the full repeat came from a no-skill reviewer who blocked the moved failure but called the prior finding fixed. In a separate draft-only probe under each description the agent only read the thread and returned a reply. Neither issued a verdict.
 
 The original entrypoint had 3,128 whitespace-delimited words. We kept the shorter version to remove conflicting instructions about inherited defects and repeated guidance about review mechanics. The original no-skill arm already solved every history. The cases share code, the quota variants represent a single family, and the prompt supplies the prior review in one turn. These trials cannot establish higher accuracy, lower cost, session continuity or equivalence on real pull requests.
+
+## 2026-12-22 rewrite
+
+The entrypoint used to teach a review procedure: establish scope, choose coverage, try to disprove each candidate. It now holds what a model cannot know in advance: which working code we refuse to merge, what we leave alone, and how the report should read. `lenses.md` and `report-examples.md` are gone. Trials used the current Claude models (Haiku 5.5, Sonnet 5.6, Opus 5.6) at low effort with file tools only, and the skill was loaded in advance.
+
+**The procedure did not help models find bugs.** On the four large cases in `evals/cases/review`, four trials per case and model, the text tested in November found 120 of 144 planted defects, its shorter December successor 120, and reviewers with no skill 122. No trial opened `lenses.md`.
+
+**The gap was the decision.** Given a pull request that waits longer for something that suddenly became slow, reviewers approved in 5 of 12 trials with no skill, most of them with the slowdown as a side note. The [merge-bar cases](../../../evals/cases/merge-bar/README.md) measure that decision. Half are working pull requests that should not merge, and each has a near-identical twin that should.
+
+**The first rewrite failed its own test.** The rule, written before the run, was at least 15 points better at refusing the bad pull requests than both no skill and the previous text, and at most 5 points worse than no skill at approving the twins. On eight held-out pairs, 48 trials for each number:
+
+| Text                          | Refused what it should | Approved what it should |
+| ----------------------------- | ---------------------- | ----------------------- |
+| No skill                      | 36 of 48               | 43 of 48                |
+| Previous text                 | 36 of 48               | 38 of 48                |
+| First rewrite, never released | 48 of 48               | 37 of 48                |
+
+Two readers who could not see which text had produced a finding judged every block on a twin, mixed with eight known good findings. They agreed on 37 of the 41 and accepted all eight. Of the eleven reviews in which the first rewrite blocked a twin, one deserved it. The other findings were small, or contradicted by the project's own documents. Seven of the eleven were on two twins that turned out to have flaws, but the draft also fails without those two, 32 of 36 against 35 of 36. The text said which working code blocks and never said when an ordinary defect is too small to. The paragraph that starts "An ordinary defect blocks when" answers that.
+
+**The second rewrite passed the same rule.** Two new authors wrote ten new pairs. Their brief gave them the four rules of the skill nearly word for word, and nothing else from it. Before any trial a separate reader repaired two twins and sharpened the facts in two of the pull requests that should be refused. Three models ran each case three times with each text.
+
+| Text          | Refused what it should | Approved what it should |
+| ------------- | ---------------------- | ----------------------- |
+| No skill      | 62 of 90               | 86 of 90                |
+| Previous text | 52 of 89               | 85 of 88                |
+| Final text    | 78 of 90               | 89 of 90                |
+
+On refusals the final text beats no skill at p = 0.007 and the previous text at p = 0.0002, by a sign-flip test over pairs and models. Counting each pull request once gives 0.016 and 0.008. A separate reader checked the reasons: all 78 refusals were for the intended one, and 58 of the 62 with no skill. Sonnet and Opus made the right call in all 120 of their trials. All 13 misses were Haiku's, and 12 of them were approvals of `festival-parking`, `review-intervals`, `river-gauge` and `weaving-files`. Three trials of the previous text ended in an adapter error and are left out.
+
+The gain is uneven. Haiku approved all nine pull requests with needless machinery, as it did eight of nine with no skill. The two pairs with a weaker check were refused in every trial with every text, so they show nothing.
+
+The previous text refused fewer than no skill, 88 of 137 against 98 of 138 over both held-out sets. At p = 0.10 that alone settles nothing. Counting approvals too it made 211 of 273 right calls against 227 of 276, p = 0.03 in a test chosen after seeing the data. So it did not help with merge decisions and may have hurt them.
+
+**Bugs are still found.** With the final text, Haiku found 84 of 120 planted defects on the large cases against 83 with no skill, in ten trials per case. Sonnet and Opus together found 88 of 96 against 87. An earlier draft asked for a short report without saying "keep the sentences few, never the defects". Haiku found 26 of 48 with it against 35, so that sentence was added. Ten repeats of the same draft then found 85 of 120 against 83, so the drop did not hold up and the sentence is only a precaution.
+
+**Reports got shorter.** Twelve free-form reviews for each text (four pull requests, three models) averaged 456 words with no skill, 506 with the previous text and 316 with the final one. All twelve opened with the verdict, as they did with the previous text. With no skill nine did. This counts words and openings. Nobody has rated the reports blind.
+
+Limits: every pull request is synthetic and small. Models of the same family as the reviewers wrote them, vetted them and judged the blocks. The cases come from the same four rules the skill states, and those rules are this project's preferences. The result shows that a reviewer holds them, and does not measure review quality in general. No case covers several review rounds, and nothing here tests higher effort or other vendors' models.

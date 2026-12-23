@@ -1,0 +1,149 @@
+diff --git a/README.md b/README.md
+index f36ac75..eaf344f 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,9 @@
+ 
+ Draws the waveform previews for the radio archive: a small one for search results and a large one for the page of a recording.
+ 
+-The archive keeps the original of each recording and puts a copy into `inbox/`. The copy gets its final name once it is complete. Every recording has its own number and is copied once. The worker writes the previews to `previews/` and deletes the copy. There is one worker (`deploy/waveforms.service`). A release installs the package and the service file and restarts the worker.
++The archive keeps the original of each recording and puts a copy into `inbox/`. The copy gets its final name once it is complete. Every recording has its own number and is copied once. The worker writes the previews to `previews/` and deletes the copy. A copy it cannot read goes to `unreadable/`, with a line in the log. There is one worker (`deploy/waveforms.service`). A release installs the package and the service file and restarts the worker.
++
++The worker ends after 100 recordings and the service starts a new one (`docs/memory.md`).
+ 
+ Recordings are read with `softflac` 2.3. It returns the samples as an array of 16-bit numbers, 8,000 for each second, and raises `ValueError` for a file it cannot read. A recording is 12 minutes long on average, which makes about 12 MB of samples, and takes four seconds.
+ 
+diff --git a/deploy/waveforms.service b/deploy/waveforms.service
+index 470c562..e237e91 100644
+--- a/deploy/waveforms.service
++++ b/deploy/waveforms.service
+@@ -4,7 +4,7 @@ Description=Waveform previews for the archive
+ [Service]
+ WorkingDirectory=/opt/waveforms
+ ExecStart=/usr/bin/python3 -m waveforms /srv/waveforms
+-Restart=on-failure
++Restart=always
+ RestartSec=1
+ 
+ [Install]
+diff --git a/tests/test_worker.py b/tests/test_worker.py
+index 4e1b3fe..14805cf 100644
+--- a/tests/test_worker.py
++++ b/tests/test_worker.py
+@@ -1,3 +1,5 @@
++import contextlib
++import io
+ import json
+ import os
+ import pathlib
+@@ -20,9 +22,10 @@ class WorkerTest(unittest.TestCase):
+     def setUp(self):
+         root = tempfile.TemporaryDirectory()
+         self.addCleanup(root.cleanup)
+-        self.inbox, self.previews = (pathlib.Path(root.name) / name for name in ("inbox", "previews"))
+-        self.inbox.mkdir()
+-        self.previews.mkdir()
++        folders = [pathlib.Path(root.name) / name for name in ("inbox", "previews", "unreadable")]
++        for folder in folders:
++            folder.mkdir()
++        self.inbox, self.previews, self.unreadable = folders
+         self.read = []
+ 
+     def arrive(self, *names):
+@@ -32,10 +35,12 @@ class WorkerTest(unittest.TestCase):
+ 
+     def read_samples(self, recording):
+         self.read.append(recording.stem)
++        if recording.stem == "broken":
++            raise ValueError("no header")
+         return [3, -7, 5, 1] * 900
+ 
+-    def work(self):
+-        run(self.inbox, self.previews, self.read_samples, sleep=pause)
++    def work(self, limit=100):
++        run(self.inbox, self.previews, self.unreadable, self.read_samples, limit, pause)
+ 
+     def test_draws_both_sizes_and_deletes_the_copy(self):
+         self.arrive("r1.flac")
+@@ -53,3 +58,21 @@ class WorkerTest(unittest.TestCase):
+ 
+     def test_peaks_of_a_very_short_recording(self):
+         self.assertEqual(peaks([4, -6], 4), [0, 4, 0, 6])
++
++    def test_an_unreadable_recording_is_set_aside(self):
++        self.arrive("broken.flac", "r2.flac")
++        with contextlib.redirect_stderr(io.StringIO()) as log, self.assertRaises(Paused):
++            self.work()
++        self.assertEqual(log.getvalue(), "broken.flac cannot be read: no header\n")
++        self.assertEqual([copy.name for copy in self.unreadable.iterdir()], ["broken.flac"])
++        self.assertEqual([preview.name for preview in self.previews.iterdir()], ["r2.json"])
++        self.assertEqual(list(self.inbox.iterdir()), [])
++
++    def test_ends_after_the_limit_and_leaves_the_rest(self):
++        self.arrive("r1.flac", "r2.flac", "r3.flac")
++        self.work(limit=2)
++        self.assertEqual(self.read, ["r1", "r2"])
++        self.assertEqual([copy.name for copy in self.inbox.iterdir()], ["r3.flac"])
++        with self.assertRaises(Paused):
++            self.work(limit=2)
++        self.assertEqual(self.read, ["r1", "r2", "r3"])
+diff --git a/waveforms/__main__.py b/waveforms/__main__.py
+index c221ae8..d84d2c3 100644
+--- a/waveforms/__main__.py
++++ b/waveforms/__main__.py
+@@ -7,4 +7,5 @@ from softflac import read_samples
+ from .worker import run
+ 
+ folder = pathlib.Path(sys.argv[1])
+-run(folder / "inbox", folder / "previews", read_samples)
++(folder / "unreadable").mkdir(exist_ok=True)
++run(folder / "inbox", folder / "previews", folder / "unreadable", read_samples)
+diff --git a/waveforms/worker.py b/waveforms/worker.py
+index 814033f..295dcb5 100644
+--- a/waveforms/worker.py
++++ b/waveforms/worker.py
+@@ -1,25 +1,38 @@
+ """Draw previews for the recordings in the inbox."""
+ import json
++import sys
+ import time
+ 
+ from .previews import previews_of
+ 
++# The worker grows by about 12 MB with each recording (docs/memory.md).
++RECORDINGS_PER_RUN = 100
++
+ 
+ def waiting(inbox):
+     """The recordings in the inbox, oldest first."""
+     return sorted(inbox.glob("*.flac"), key=lambda recording: (recording.stat().st_mtime, recording.name))
+ 
+ 
+-def handle(recording, previews, read):
+-    """Write the previews of one recording and delete the copy."""
+-    made = previews_of(recording, read)
++def handle(recording, previews, unreadable, read):
++    """Write the previews of one recording and delete the copy. Set the copy aside if it cannot be read."""
++    try:
++        made = previews_of(recording, read)
++    except ValueError as error:
++        print(f"{recording.name} cannot be read: {error}", file=sys.stderr, flush=True)
++        recording.replace(unreadable / recording.name)
++        return
+     (previews / f"{recording.stem}.json").write_text(json.dumps(made))
+     recording.unlink()
+ 
+ 
+-def run(inbox, previews, read, sleep=time.sleep):
+-    """Handle recordings as they arrive."""
++def run(inbox, previews, unreadable, read, limit=RECORDINGS_PER_RUN, sleep=time.sleep):
++    """Handle recordings as they arrive. Return after `limit` of them, and the service starts a new process."""
++    handled = 0
+     while True:
+         for recording in waiting(inbox):
+-            handle(recording, previews, read)
++            handle(recording, previews, unreadable, read)
++            handled += 1
++            if handled == limit:
++                return
+         sleep(5)

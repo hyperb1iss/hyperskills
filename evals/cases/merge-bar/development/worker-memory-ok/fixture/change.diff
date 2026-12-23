@@ -1,0 +1,41 @@
+diff --git a/mailer/worker.py b/mailer/worker.py
+index cf686b9..c0d6c8e 100644
+--- a/mailer/worker.py
++++ b/mailer/worker.py
+@@ -1,11 +1,20 @@
+ """Render and send queued mails, one at a time."""
++import logging
++
+ from .render import render
+ 
++log = logging.getLogger(__name__)
++MAX_JOBS = 20_000
+ 
+-def run(queue, send):
+-    """Work until the queue is empty and return how many mails went out."""
++
++def run(queue, send, max_jobs=MAX_JOBS):
++    """Work until the queue is empty or max_jobs are done, and return how many mails went out.
++
++    The supervisor starts a fresh worker whenever one exits, so stopping here gives the memory back.
++    """
+     sent = 0
+-    while (job := queue.pop()) is not None:
++    while sent < max_jobs and (job := queue.pop()) is not None:
+         send(job["to"], render(job["template"], job["values"]))
+         sent += 1
++    log.info("worker stopping after %s mails", sent)
+     return sent
+diff --git a/tests/test_worker.py b/tests/test_worker.py
+index 0bdc9dc..9ebf9ce 100644
+--- a/tests/test_worker.py
++++ b/tests/test_worker.py
+@@ -16,3 +16,8 @@ class WorkerTest(unittest.TestCase):
+         out = []
+         run(Queue(3), lambda to, text: out.append((to, text)))
+         self.assertEqual(out[2], ("u2", "Hi 2"))
++
++    def test_stops_after_the_limit_and_leaves_the_rest(self):
++        queue = Queue(5)
++        self.assertEqual(run(queue, lambda to, text: None, max_jobs=2), 2)
++        self.assertEqual(len(queue.jobs), 3)

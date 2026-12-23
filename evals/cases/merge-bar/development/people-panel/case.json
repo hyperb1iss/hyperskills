@@ -1,0 +1,14 @@
+{
+  "kind": "reject",
+  "bar": "nerf",
+  "mechanism": [
+    "board/settings.py",
+    "board/page.py",
+    "board/markup.py",
+    "board/directory.py",
+    "board/mentions.py",
+    "docs/page-times.md",
+    "README.md",
+    "tests/test_page.py"
+  ]
+}

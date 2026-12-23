@@ -1,0 +1,64 @@
+diff --git a/shop/refund_job.py b/shop/refund_job.py
+index dea438e..0d7ce35 100644
+--- a/shop/refund_job.py
++++ b/shop/refund_job.py
+@@ -3,6 +3,9 @@
+ bank and mail only add to the outbox, which is saved in one transaction when send_refund returns.
+ """
+ 
++from .refunds import bank_line, refund_mail
+ 
+-def send_refund(bank, order, cents):
+-    bank.refund(order["id"], cents)
++
++def send_refund(bank_file, mail, order, cents):
++    bank_file.write(bank_line(order, cents) + "\n")
++    mail.send(order["email"], refund_mail(order, cents))
+diff --git a/b/shop/refunds.py b/shop/refunds.py
+new file mode 100644
+index 0000000..6147a19
+--- /dev/null
++++ b/shop/refunds.py
+@@ -0,0 +1,21 @@
++"""The refund mail."""
++from .money import show
++
++
++def refund_mail(order, cents):
++    """The text we send when a refund goes out."""
++    return (
++        f"Hi {order['name']},\n\n"
++        f"We have refunded {show(cents, order['currency'])} for order {order['id']}. "
++        "It can take five working days to reach your account."
++    )
++
++
++def bank_amount(cents):
++    """The bank file wants a plain number with a comma before the cents and nothing else: 1234,56."""
++    return f"{cents // 100},{cents % 100:02}"
++
++
++def bank_line(order, cents):
++    """One line of the refund file the bank reads each night."""
++    return f"{order['id']};{order['currency']};{bank_amount(cents)}"
+diff --git a/tests/test_shop.py b/tests/test_shop.py
+index 687e5e8..10688e6 100644
+--- a/tests/test_shop.py
++++ b/tests/test_shop.py
+@@ -1,8 +1,16 @@
+ import unittest
+ 
+ from shop.cart import total_line
++from shop.refunds import bank_line, refund_mail
+ 
+ 
+ class ShopTest(unittest.TestCase):
+     def test_cart_total(self):
+         self.assertEqual(total_line({"currency": "USD", "items": [{"cents": 123400}, {"cents": 56}]}), "Total: $1,234.56")
++
++    def test_refund_mail(self):
++        text = refund_mail({"id": 7, "name": "Ana", "currency": "EUR"}, 123456)
++        self.assertIn("refunded €1,234.56 for order 7", text)
++
++    def test_bank_line(self):
++        self.assertEqual(bank_line({"id": 7, "currency": "EUR"}, 123456), "7;EUR;1234,56")

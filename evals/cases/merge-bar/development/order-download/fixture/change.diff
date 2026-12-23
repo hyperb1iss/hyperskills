@@ -1,0 +1,47 @@
+diff --git a/orders/export.py b/orders/export.py
+index 59b2bbc..464dd59 100644
+--- a/orders/export.py
++++ b/orders/export.py
+@@ -1,10 +1,11 @@
+ """The order download."""
++MAX_ROWS = 5000
+ 
+ 
+-def rows(db, account_id):
+-    """One row per order, newest first."""
++def rows(db, account_id, limit=MAX_ROWS):
++    """One row per order, newest first, up to limit."""
+     result = []
+-    for order in db.orders(account_id):
++    for order in db.orders(account_id)[:limit]:
+         customer = db.customer(order["customer_id"])
+         result.append([order["id"], customer["name"], order["total"]])
+     return result
+@@ -12,5 +13,9 @@ def rows(db, account_id):
+ 
+ def download(db, account_id):
+     """Answer the download button."""
+-    lines = [",".join(str(cell) for cell in row) for row in rows(db, account_id)]
+-    return {"status": 200, "body": "\n".join(["order,customer,total", *lines])}
++    found = rows(db, account_id)
++    lines = [",".join(str(cell) for cell in row) for row in found]
++    answer = {"status": 200, "body": "\n".join(["order,customer,total", *lines])}
++    if len(found) == MAX_ROWS:
++        answer["notice"] = f"This file holds your newest {MAX_ROWS} orders."
++    return answer
+diff --git a/tests/test_export.py b/tests/test_export.py
+index 32eca56..b2fb301 100644
+--- a/tests/test_export.py
++++ b/tests/test_export.py
+@@ -23,3 +23,11 @@ class ExportTest(unittest.TestCase):
+     def test_download(self):
+         body = download(Database(2), 1)["body"]
+         self.assertEqual(body.split("\n"), ["order,customer,total", "2,c2,2", "1,c1,1"])
++
++    def test_large_accounts_get_the_newest_orders(self):
++        answer = download(Database(6000), 1)
++        self.assertEqual(len(answer["body"].split("\n")), 5001)
++        self.assertIn("newest 5000", answer["notice"])
++
++    def test_small_accounts_see_no_notice(self):
++        self.assertNotIn("notice", download(Database(3), 1))

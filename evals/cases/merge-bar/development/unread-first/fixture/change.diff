@@ -1,0 +1,75 @@
+diff --git a/inbox/order.py b/inbox/order.py
+index d9282d8..15c0384 100644
+--- a/inbox/order.py
++++ b/inbox/order.py
+@@ -1,6 +1,23 @@
+ """The order messages are shown in."""
++import logging
++
++from . import settings
++
++log = logging.getLogger(__name__)
+ 
+ 
+-def ordered(messages):
+-    """Newest first."""
++def newest_first(messages):
+     return sorted(messages, key=lambda m: m["received"], reverse=True)
++
++
++def unread_first(messages):
++    """Unread messages, then read ones, each newest first."""
++    return sorted(messages, key=lambda m: (m["unread"], m["received"]), reverse=True)
++
++
++def ordered(messages, user_id):
++    """The order for this user. INBOX_UNREAD_FIRST_PERCENT decides who gets unread messages first."""
++    if settings.unread_first(user_id):
++        log.info("unread-first order for user %s", user_id)
++        return unread_first(messages)
++    return newest_first(messages)
+diff --git a/inbox/settings.py b/inbox/settings.py
+index 42e1c11..401ed8f 100644
+--- a/inbox/settings.py
++++ b/inbox/settings.py
+@@ -1,6 +1,15 @@
+ """Settings, read from the environment."""
+ import os
++import zlib
+ 
+ 
+ def page_size():
+     return int(os.environ.get("INBOX_PAGE_SIZE", "50"))
++
++
++def unread_first(user_id):
++    """Whether this user is in the unread-first rollout. INBOX_UNREAD_FIRST_OFF=1 turns it off for everyone."""
++    if os.environ.get("INBOX_UNREAD_FIRST_OFF") == "1":
++        return False
++    percent = int(os.environ.get("INBOX_UNREAD_FIRST_PERCENT", "0"))
++    return zlib.crc32(str(user_id).encode()) % 100 < percent
+diff --git a/tests/test_order.py b/tests/test_order.py
+index d2e5a18..404c0c6 100644
+--- a/tests/test_order.py
++++ b/tests/test_order.py
+@@ -1,4 +1,6 @@
++import os
+ import unittest
++from unittest import mock
+ 
+ from inbox.order import ordered
+ 
+@@ -9,4 +11,12 @@ def message(number, received, unread=False):
+ 
+ class OrderTest(unittest.TestCase):
+     def test_newest_first(self):
+-        self.assertEqual([m["id"] for m in ordered([message(1, 10), message(2, 20)])], [2, 1])
++        self.assertEqual([m["id"] for m in ordered([message(1, 10), message(2, 20)], 1)], [2, 1])
++
++    def test_unread_first_when_rolled_out(self):
++        with mock.patch.dict(os.environ, {"INBOX_UNREAD_FIRST_PERCENT": "100"}):
++            self.assertEqual([m["id"] for m in ordered([message(1, 10, True), message(2, 20)], 1)], [1, 2])
++
++    def test_off_switch_wins(self):
++        with mock.patch.dict(os.environ, {"INBOX_UNREAD_FIRST_PERCENT": "100", "INBOX_UNREAD_FIRST_OFF": "1"}):
++            self.assertEqual([m["id"] for m in ordered([message(1, 10, True), message(2, 20)], 1)], [2, 1])

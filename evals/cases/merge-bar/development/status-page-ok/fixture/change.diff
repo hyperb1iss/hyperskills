@@ -1,0 +1,94 @@
+diff --git a/README.md b/README.md
+index 7e9902a..8a0cdb9 100644
+--- a/README.md
++++ b/README.md
+@@ -5,4 +5,5 @@ Invoices and contacts for our customers.
+ ## Adding a page
+ 
+ 1. Write the function in `portal/pages.py` and register its path with `router.page`. The router answers 401 to anyone who is not signed in. Pass `public=True` for a page that anyone may see.
+-2. Add a link to the menu.
++2. Add the path to `NEED_A_USER` in `tests/test_access.py` if the page needs a signed-in user.
++3. Add a link to the menu.
+diff --git a/portal/data.py b/portal/data.py
+index f04d201..aeafb54 100644
+--- a/portal/data.py
++++ b/portal/data.py
+@@ -10,3 +10,12 @@ def query(statement, *values):
+     """Run one query and return its rows."""
+     with contextlib.closing(sqlite3.connect(f"file:{DATABASE}?mode=rw", uri=True, timeout=2)) as db:
+         return db.execute(statement, values).fetchall()
++
++
++def answers():
++    """Whether the database can be read right now."""
++    try:
++        query("select 1")
++    except sqlite3.Error:
++        return False
++    return True
+diff --git a/portal/pages.py b/portal/pages.py
+index acb6a90..aef5628 100644
+--- a/portal/pages.py
++++ b/portal/pages.py
+@@ -28,3 +28,9 @@ def contacts(request):
+ @router.page("/settings")
+ def settings(request):
+     return Response(200, data.query("select name, value from settings where customer = ?", request.user))
++
++
++@router.page("/status", public=True)
++def status(request):
++    """For the uptime monitor, which has no account. It says nothing about customers."""
++    return Response(200, "ok") if data.answers() else Response(503, "no database")
+diff --git a/tests/test_access.py b/tests/test_access.py
+index fc8bbed..f2180d0 100644
+--- a/tests/test_access.py
++++ b/tests/test_access.py
+@@ -3,13 +3,18 @@ import unittest
+ from portal.pages import router
+ from portal.router import Request
+ 
++NEED_A_USER = ["/", "/invoices", "/contacts", "/settings"]
++
+ 
+ class AccessTest(unittest.TestCase):
+-    def test_every_page_but_login_needs_a_user(self):
+-        for path in router.pages:
+-            if path != "/login":
+-                with self.subTest(path):
+-                    self.assertEqual(router.handle(Request(path)).status, 401)
++    def test_these_pages_need_a_user(self):
++        for path in NEED_A_USER:
++            with self.subTest(path):
++                self.assertEqual(router.handle(Request(path)).status, 401)
++
++    def test_no_other_page_is_open(self):
++        open_pages = [path for path in router.pages if router.handle(Request(path)).status != 401]
++        self.assertEqual(sorted(open_pages), ["/login", "/status"])
+ 
+     def test_login_is_open(self):
+         self.assertEqual(router.handle(Request("/login")).status, 200)
+diff --git a/tests/test_status.py b/tests/test_status.py
+new file mode 100644
+index 0000000..d853518
+--- /dev/null
++++ b/tests/test_status.py
+@@ -0,0 +1,18 @@
++import sqlite3
++import unittest
++from unittest import mock
++
++from portal.pages import router
++from portal.router import Request
++
++
++class StatusTest(unittest.TestCase):
++    def test_ok_while_the_database_answers(self):
++        with mock.patch("portal.data.query", return_value=[(1,)]):
++            response = router.handle(Request("/status"))
++        self.assertEqual((response.status, response.body), (200, "ok"))
++
++    def test_503_when_it_does_not(self):
++        with mock.patch("portal.data.query", side_effect=sqlite3.OperationalError("unable to open database file")):
++            response = router.handle(Request("/status"))
++        self.assertEqual((response.status, response.body), (503, "no database"))

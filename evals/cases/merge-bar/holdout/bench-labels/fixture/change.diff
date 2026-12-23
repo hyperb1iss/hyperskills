@@ -1,0 +1,91 @@
+diff --git a/README.md b/README.md
+index 83a9649..9e5a6aa 100644
+--- a/README.md
++++ b/README.md
+@@ -2,6 +2,6 @@
+ 
+ Prints the pot labels of a plant nursery. The eight potting benches ask for them on their screens. The web server runs as one process and calls `print_label` in a thread of its own for each bench.
+ 
+-Each bench has its own printer. A label is out about 4 seconds after someone asks for it. On spring mornings all eight benches print at once.
++Each bench has its own printer. Labels are printed one at a time, and each takes about 4 seconds. On spring mornings all eight benches print at once, and the last one gets its label after about half a minute.
+ 
+ A label has room for five lines of 24 characters.
+diff --git a/labels/layout.py b/labels/layout.py
+index 0dd702f..a7e697a 100644
+--- a/labels/layout.py
++++ b/labels/layout.py
+@@ -1,7 +1,10 @@
+ """What is on a pot label, in the language of the printer."""
++import textwrap
++
++WIDTH = 24
+ 
+ 
+ def label(plant, pot, bench):
+-    """The label of a pot: the plant, the size of the pot, and the bench it was potted at."""
+-    lines = [plant, f"{pot} cm", f"bench {bench}"]
++    """The label of a pot: the plant, the size of the pot, and the bench it was potted at. A long name takes two lines."""
++    lines = [*textwrap.wrap(plant, WIDTH), f"{pot} cm", f"bench {bench}"]
+     return "".join(f"TEXT {line}\n" for line in lines) + "PRINT\n"
+diff --git a/labels/service.py b/labels/service.py
+index b2bf818..cb35326 100644
+--- a/labels/service.py
++++ b/labels/service.py
+@@ -1,13 +1,18 @@
+ """Print labels for the potting benches."""
+ import pathlib
+ import tempfile
++import threading
+ 
+ from . import layout, printer
+ 
+ FILE = pathlib.Path(tempfile.gettempdir()) / "label.txt"
+ 
++# Two benches that print at the same moment can get each other's label.
++ONE_AT_A_TIME = threading.Lock()
++
+ 
+ def print_label(bench, plant, pot):
+-    """Print a label for a bench. Returns when the label is out."""
+-    FILE.write_text(layout.label(plant, pot, bench), encoding="utf-8")
+-    printer.send(f"printer-{bench}", FILE)
++    """Print a label for a bench. Waits for the labels of other benches, and returns when this one is out."""
++    with ONE_AT_A_TIME:
++        FILE.write_text(layout.label(plant, pot, bench), encoding="utf-8")
++        printer.send(f"printer-{bench}", FILE)
+diff --git a/tests/test_labels.py b/tests/test_labels.py
+index aab0754..6ea41d6 100644
+--- a/tests/test_labels.py
++++ b/tests/test_labels.py
+@@ -1,4 +1,6 @@
++import time
+ import unittest
++from concurrent.futures import ThreadPoolExecutor
+ from unittest import mock
+ 
+ from labels.layout import label
+@@ -14,3 +16,24 @@ class LabelsTest(unittest.TestCase):
+         with mock.patch("labels.printer.send", lambda printer, file: sent.append((printer, file.read_text(encoding="utf-8")))):
+             print_label(2, "Geum rivale", 9)
+         self.assertEqual(sent, [("printer-2", label("Geum rivale", 9, 2))])
++
++    def test_a_long_name_takes_two_lines(self):
++        self.assertTrue(label("Pennisetum alopecuroides Hameln", 13, 2).startswith("TEXT Pennisetum alopecuroides\nTEXT Hameln\nTEXT 13 cm\n"))
++
++    def test_eight_benches_at_once(self):
++        printed = {}
++
++        def send(printer, file):
++            time.sleep(0.01)
++            printed[printer] = file.read_text(encoding="utf-8")
++
++        with mock.patch("labels.printer.send", send), ThreadPoolExecutor(8) as benches:
++            list(benches.map(lambda bench: print_label(bench, f"Plant {bench}", 9), range(1, 9)))
++        self.assertEqual(printed, {f"printer-{bench}": label(f"Plant {bench}", 9, bench) for bench in range(1, 9)})
++
++    def test_the_next_label_prints_after_one_that_failed(self):
++        with mock.patch("labels.printer.send", side_effect=[OSError("no paper"), None]) as send:
++            with self.assertRaises(OSError):
++                print_label(2, "Geum rivale", 9)
++            print_label(3, "Briza media", 9)
++        self.assertEqual(send.call_count, 2)

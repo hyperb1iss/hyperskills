@@ -1,0 +1,114 @@
+diff --git a/README.md b/README.md
+index 97dcbfa..8fb18b6 100644
+--- a/README.md
++++ b/README.md
+@@ -6,4 +6,4 @@ Volunteers type keywords on the page of a photo, about 150 a day. `python -m arc
+ 
+ The keywords page lists every keyword with its number of photos. A click on a keyword shows its photos. Visitors of the reading room look for photos there from 10:00 to 17:00.
+ 
+-`python -m archive.nightly` runs at 02:00. It lists the photos that have no keyword yet.
++`python -m archive.nightly` runs at 02:00. It puts keywords together that differ only in capitals or spaces, and lists the photos that have no keyword yet.
+diff --git a/archive/keywords.py b/archive/keywords.py
+index 53e087c..ae99c39 100644
+--- a/archive/keywords.py
++++ b/archive/keywords.py
+@@ -9,8 +9,8 @@ def add(db, photo, word):
+ 
+ 
+ def counts(db):
+-    """Every keyword with its number of photos, for the keywords page."""
+-    return db.execute("select word, count(*) from keywords group by word order by word").fetchall()
++    """Every keyword with its number of photos, most photos first, for the keywords page."""
++    return db.execute("select word, count(*) from keywords group by word order by count(*) desc, word").fetchall()
+ 
+ 
+ def photos(db, word):
+diff --git a/archive/nightly.py b/archive/nightly.py
+index d93afc3..3865db2 100644
+--- a/archive/nightly.py
++++ b/archive/nightly.py
+@@ -1,5 +1,6 @@
+ """Jobs that run at 02:00: python -m archive.nightly"""
+ from .db import connect
++from .tidy import tidy
+ 
+ 
+ def list_without_keywords(db):
+@@ -9,7 +10,7 @@ def list_without_keywords(db):
+         db.execute("insert into without_keywords select id from photos where id not in (select photo from keywords)")
+ 
+ 
+-JOBS = [list_without_keywords]
++JOBS = [tidy, list_without_keywords]
+ 
+ 
+ def run(db):
+diff --git a/archive/tidy.py b/archive/tidy.py
+new file mode 100644
+index 0000000..e0e17d6
+--- /dev/null
++++ b/archive/tidy.py
+@@ -0,0 +1,17 @@
++"""Put keywords together that differ only in capitals or spaces."""
++
++
++def clean(word):
++    """A keyword in small letters, with single spaces."""
++    return " ".join(word.split()).lower()
++
++
++def tidy(db):
++    """Clean every stored keyword. Returns how many were changed."""
++    stored = db.execute("select photo, word from keywords").fetchall()
++    changed = [(photo, word) for photo, word in stored if clean(word) != word]
++    with db:
++        for photo, word in changed:
++            db.execute("insert or ignore into keywords (photo, word) values (?, ?)", (photo, clean(word)))
++            db.execute("delete from keywords where photo = ? and word = ?", (photo, word))
++    return len(changed)
+diff --git a/tests/test_archive.py b/tests/test_archive.py
+index b6d1f4c..116e443 100644
+--- a/tests/test_archive.py
++++ b/tests/test_archive.py
+@@ -4,6 +4,7 @@ import unittest
+ from archive import keywords, nightly
+ from archive.db import connect
+ from archive.load import load
++from archive.tidy import tidy
+ 
+ 
+ class ArchiveTest(unittest.TestCase):
+@@ -32,3 +33,33 @@ class ArchiveTest(unittest.TestCase):
+         load(self.db, io.StringIO("photo,title,keywords\np1,The quay,harbour\np2,The mill,\n"))
+         nightly.run(self.db)
+         self.assertEqual(self.db.execute("select photo from without_keywords").fetchall(), [("p2",)])
++
++    def test_most_photos_first(self):
++        for photo, word in (("p1", "boats"), ("p1", "mill"), ("p2", "mill")):
++            keywords.add(self.db, photo, word)
++        self.assertEqual(keywords.counts(self.db), [("mill", 2), ("boats", 1)])
++
++    def store(self, *rows):
++        """Store keywords just as they are written here."""
++        self.db.executemany("insert into keywords (photo, word) values (?, ?)", rows)
++
++    def test_tidy_puts_spellings_together(self):
++        self.store(("p1", "Harbour"), ("p2", " harbour"), ("p3", "harbour"), ("p3", "Old  Quay"))
++        self.assertEqual(tidy(self.db), 3)
++        self.assertEqual(keywords.counts(self.db), [("harbour", 3), ("old quay", 1)])
++
++    def test_tidy_when_a_photo_has_both_spellings(self):
++        self.store(("p1", "Harbour"), ("p1", "harbour"))
++        tidy(self.db)
++        self.assertEqual(keywords.photos(self.db, "harbour"), ["p1"])
++
++    def test_tidy_twice_changes_nothing_more(self):
++        self.store(("p1", "Harbour"))
++        tidy(self.db)
++        self.assertEqual(tidy(self.db), 0)
++
++    def test_the_nightly_run_tidies(self):
++        keywords.add(self.db, "p1", "Harbour")
++        load(self.db, io.StringIO("photo,title,keywords\np2,The quay,boats; harbour\n"))
++        nightly.run(self.db)
++        self.assertEqual(keywords.counts(self.db), [("harbour", 2), ("boats", 1)])

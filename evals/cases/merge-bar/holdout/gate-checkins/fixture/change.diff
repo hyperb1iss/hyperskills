@@ -1,0 +1,121 @@
+diff --git a/gate/checkin.py b/gate/checkin.py
+index 06ddc13..b1e8188 100644
+--- a/gate/checkin.py
++++ b/gate/checkin.py
+@@ -1,13 +1,37 @@
+ """Let members in."""
++import sqlite3
++from datetime import date
++
++ASK = "Please ask at the front desk"
++ENDS_SOON = 14
++
++
++def greeting(name, paid_until, today):
++    """What the screen says to a member who comes in."""
++    days = (date.fromisoformat(paid_until) - today).days
++    if days > ENDS_SOON:
++        return f"Welcome, {name}"
++    when = {0: "today", 1: "tomorrow"}.get(days, f"in {days} days")
++    return f"Welcome, {name}. Your membership ends {when}"
++
++
++def add_visit(db, card, today):
++    """Add a visit. Return the member's name and last paid day, or None when the card is not valid today."""
++    member = db.execute("select name, paid_until from members where card = ?", (card,)).fetchone()
++    if member is None or member[1] < today.isoformat():
++        return None
++    with db:
++        db.execute("insert into visits (card, day) values (?, ?)", (card, today.isoformat()))
++    return member
+ 
+ 
+ def check_in(db, screen, card, today):
+     """Add a visit and greet the member. Return whether the member may come in."""
+-    member = db.execute("select name, paid_until from members where card = ?", (card,)).fetchone()
+-    if member is None or member[1] < today.isoformat():
+-        screen.show("Please ask at the front desk")
+-        return False
+-    with db:
+-        db.execute("insert into visits (card, day) values (?, ?)", (card, today.isoformat()))
+-    screen.show(f"Welcome, {member[0]}")
+-    return True
++    screen.show("One moment")
++    try:
++        member = add_visit(db, card, today)
++    except sqlite3.OperationalError:
++        screen.show(ASK)
++        raise
++    screen.show(greeting(*member, today) if member else ASK)
++    return member is not None
+diff --git a/gate/db.py b/gate/db.py
+index fa543f8..7c17863 100644
+--- a/gate/db.py
++++ b/gate/db.py
+@@ -1,6 +1,9 @@
+ """The hall's database."""
+ import sqlite3
+ 
++# Seconds to wait for the database. Bringing the member list up to date takes about 50.
++WAIT = 60
++
+ SCHEMA = """
+     create table if not exists members (card text primary key, name text not null, paid_until text not null);
+     create table if not exists visits (id integer primary key, card text not null, day text not null);
+@@ -8,6 +11,6 @@ SCHEMA = """
+ 
+ 
+ def connect(path):
+-    db = sqlite3.connect(path, timeout=5)
++    db = sqlite3.connect(path, timeout=WAIT)
+     db.executescript(SCHEMA)
+     return db
+diff --git a/tests/test_gate.py b/tests/test_gate.py
+index 297ac1b..976e0b2 100644
+--- a/tests/test_gate.py
++++ b/tests/test_gate.py
+@@ -1,9 +1,11 @@
+ import pathlib
++import sqlite3
+ import tempfile
++import threading
+ import unittest
+ from datetime import date
+ 
+-from gate.checkin import check_in
++from gate.checkin import check_in, greeting
+ from gate.db import connect
+ from gate.sync import sync
+ 
+@@ -54,3 +56,31 @@ class GateTest(unittest.TestCase):
+             with self.assertRaises((ValueError, KeyError)):
+                 sync(self.db, pages.__getitem__)
+             self.assertEqual(self.db.execute("select count(*) from members").fetchone(), (2,))
++
++    def test_the_greeting_says_when_a_membership_ends_soon(self):
++        ends = {"2026-12-14": "today", "2026-12-15": "tomorrow", "2026-12-28": "in 14 days"}
++        for paid_until, when in ends.items():
++            self.assertEqual(greeting("Bo", paid_until, TODAY), f"Welcome, Bo. Your membership ends {when}")
++        self.assertEqual(greeting("Bo", "2026-12-29", TODAY), "Welcome, Bo")
++
++    def lock(self):
++        """Lock the database the way gate/sync.py does."""
++        other = sqlite3.connect(self.file, check_same_thread=False)
++        self.addCleanup(other.close)
++        other.execute("begin immediate")
++        return other
++
++    def test_waits_for_the_database(self):
++        self.assertEqual(self.db.execute("pragma busy_timeout").fetchone(), (60000,))
++        release = threading.Timer(0.2, self.lock().rollback)
++        release.start()
++        self.addCleanup(release.join)
++        self.assertTrue(check_in(self.db, self.screen, "c1", TODAY))
++        self.assertEqual(self.screen.shown, ["One moment", "Welcome, Ana"])
++
++    def test_goes_to_the_front_desk_when_the_wait_is_over(self):
++        self.db.execute("pragma busy_timeout = 50")
++        self.lock()
++        with self.assertRaises(sqlite3.OperationalError):
++            check_in(self.db, self.screen, "c1", TODAY)
++        self.assertEqual(self.screen.shown, ["One moment", "Please ask at the front desk"])

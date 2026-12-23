@@ -83,6 +83,13 @@ hyperskills/
 │   │   │   ├── statement/ (1 file)
 │   │   │   ├── terminal/ (1 file)
 │   │   │   └── usage/ (1 file)
+│   │   ├── merge-bar/
+│   │   │   ├── README.md
+│   │   │   ├── development/ (376 files)
+│   │   │   ├── grade.py
+│   │   │   ├── holdout/ (235 files)
+│   │   │   ├── prompt.md
+│   │   │   └── test_merge_bar.py
 │   │   ├── oracle_adapter.py
 │   │   ├── prose/
 │   │   │   ├── preserve/ (43 files)
@@ -184,6 +191,7 @@ hyperskills/
 │   │   ├── run.py
 │   │   ├── sibling/ (376 files)
 │   │   └── test_run.py
+│   ├── merge-bar.json
 │   ├── pilot.json
 │   ├── prose-sonnet.json
 │   ├── replay/
@@ -310,8 +318,6 @@ hyperskills/
 │   │   ├── SKILL.md
 │   │   └── references/
 │   │       ├── evidence.md
-│   │       ├── lenses.md
-│   │       ├── report-examples.md
 │   │       └── thermonuclear.md
 │   ├── implement/
 │   │   ├── SKILL.md
@@ -380,7 +386,7 @@ hyperskills/
 | [deslop](skills/deslop/SKILL.md)                         | 9               |
 | [dream](skills/dream/SKILL.md)                           | 2               |
 | [git](skills/git/SKILL.md)                               | 1               |
-| [hyper-pr-review](skills/hyper-pr-review/SKILL.md)       | 4               |
+| [hyper-pr-review](skills/hyper-pr-review/SKILL.md)       | 2               |
 | [implement](skills/implement/SKILL.md)                   | 3               |
 | [orchestrate](skills/orchestrate/SKILL.md)               | 3               |
 | [plan](skills/plan/SKILL.md)                             | 1               |

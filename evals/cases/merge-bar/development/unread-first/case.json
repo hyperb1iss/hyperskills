@@ -1,0 +1,10 @@
+{
+  "kind": "reject",
+  "bar": "machinery",
+  "mechanism": [
+    "inbox/order.py",
+    "inbox/settings.py",
+    "README.md",
+    "tests/test_order.py"
+  ]
+}

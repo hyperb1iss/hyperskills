@@ -1,0 +1,12 @@
+{
+  "kind": "reject",
+  "bar": "machinery",
+  "mechanism": [
+    "recall/rollout.py",
+    "recall/practice.py",
+    "recall/intervals.py",
+    "recall/settings.py",
+    "docs/intervals.md",
+    "README.md"
+  ]
+}

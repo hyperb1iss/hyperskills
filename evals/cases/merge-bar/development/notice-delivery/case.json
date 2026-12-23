@@ -1,0 +1,11 @@
+{
+  "kind": "reject",
+  "bar": "machinery",
+  "mechanism": [
+    "notices/channels.py",
+    "notices/settings.py",
+    "notices/send.py",
+    "README.md",
+    "tests/test_send.py"
+  ]
+}

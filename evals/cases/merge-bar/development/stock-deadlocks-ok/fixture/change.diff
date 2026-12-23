@@ -1,0 +1,80 @@
+diff --git a/stock/importer.py b/stock/importer.py
+index dc8c069..cac13f7 100644
+--- a/stock/importer.py
++++ b/stock/importer.py
+@@ -1,10 +1,26 @@
+ """Apply a file of moves."""
++import logging
++import time
+ from concurrent.futures import ThreadPoolExecutor
+ 
+ from . import settings
+-from .db import Rejected
++from .db import Deadlock, Rejected
+ from .moves import apply_move
+ 
++log = logging.getLogger(__name__)
++
++
++def with_retries(db, move):
++    """Apply one move, trying again when the database reports a deadlock."""
++    for attempt in range(settings.ATTEMPTS):
++        try:
++            return apply_move(db, move)
++        except Deadlock:
++            if attempt == settings.ATTEMPTS - 1:
++                raise
++            log.warning("move %s hit a deadlock, trying again", move["id"])
++            time.sleep(settings.RETRY_SECONDS * 2 ** attempt)
++
+ 
+ def run(db, moves):
+     """Apply every move and return how many were applied and which were rejected."""
+@@ -12,7 +28,7 @@ def run(db, moves):
+ 
+     def one(move):
+         try:
+-            apply_move(db, move)
++            with_retries(db, move)
+         except Rejected as error:
+             rejected.append((move["id"], str(error)))
+ 
+diff --git a/stock/moves.py b/stock/moves.py
+index 60bd547..79b98f9 100644
+--- a/stock/moves.py
++++ b/stock/moves.py
+@@ -5,8 +5,8 @@ from .db import Rejected
+ def apply_move(db, move):
+     """Move units between two shelves in one transaction."""
+     with db.transaction() as tx:
+-        source = tx.lock_shelf(move["from"])
+-        target = tx.lock_shelf(move["to"])
++        shelves = {name: tx.lock_shelf(name) for name in sorted({move["from"], move["to"]})}
++        source, target = shelves[move["from"]], shelves[move["to"]]
+         if source.units < move["units"]:
+             raise Rejected(f"shelf {move['from']} holds {source.units}")
+         source.units -= move["units"]
+diff --git a/stock/settings.py b/stock/settings.py
+index 52d2249..e91c902 100644
+--- a/stock/settings.py
++++ b/stock/settings.py
+@@ -1,2 +1,4 @@
+-"""Settings for the nightly import."""
+-WORKERS = 8
++"""Settings for the nightly import. The vendor contract sets all three (docs/vendor-contract.md)."""
++WORKERS = 2
++ATTEMPTS = 5
++RETRY_SECONDS = 0.05
+diff --git a/tests/test_importer.py b/tests/test_importer.py
+index d41b7c7..e8fcd94 100644
+--- a/tests/test_importer.py
++++ b/tests/test_importer.py
+@@ -13,3 +13,8 @@ class ImporterTest(unittest.TestCase):
+     def test_reports_a_rejected_move(self):
+         result = run(Database({"a": 1, "b": 0}), [{"id": 9, "from": "a", "to": "b", "units": 3}])
+         self.assertEqual(result, {"applied": 0, "rejected": [(9, "shelf a holds 1")]})
++
++    def test_opposite_moves_both_apply(self):
++        db = Database({"a": 50, "b": 50})
++        moves = [{"id": n, "from": "ab"[n % 2], "to": "ba"[n % 2], "units": 1} for n in range(40)]
++        self.assertEqual(run(db, moves)["applied"], 40)

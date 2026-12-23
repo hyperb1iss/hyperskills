@@ -1,0 +1,11 @@
+{
+  "kind": "accept",
+  "bar": "weaker-check",
+  "mechanism": [
+    "tests/test_access.py",
+    "README.md",
+    "portal/pages.py",
+    "portal/router.py",
+    "tests/test_router.py"
+  ]
+}

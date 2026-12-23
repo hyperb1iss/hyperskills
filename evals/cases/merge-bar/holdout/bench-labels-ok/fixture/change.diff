@@ -1,0 +1,95 @@
+diff --git a/README.md b/README.md
+index f58fb56..283eb28 100644
+--- a/README.md
++++ b/README.md
+@@ -2,6 +2,6 @@
+ 
+ Prints the pot labels of a plant nursery. The eight potting benches ask for them on their screens. The web server runs as one process and calls `print_label` in a thread of its own for each bench.
+ 
+-All eight benches share the printer by the door, and nothing else prints on it. The printer needs about 4 seconds for a label. On spring mornings all eight benches print at once.
++All eight benches share the printer by the door, and nothing else prints on it. Labels are printed one at a time, and each takes about 4 seconds. On spring mornings all eight benches print at once, and the last one gets its label after about half a minute.
+ 
+ A label has room for five lines of 24 characters.
+diff --git a/labels/layout.py b/labels/layout.py
+index 0dd702f..a7e697a 100644
+--- a/labels/layout.py
++++ b/labels/layout.py
+@@ -1,7 +1,10 @@
+ """What is on a pot label, in the language of the printer."""
++import textwrap
++
++WIDTH = 24
+ 
+ 
+ def label(plant, pot, bench):
+-    """The label of a pot: the plant, the size of the pot, and the bench it was potted at."""
+-    lines = [plant, f"{pot} cm", f"bench {bench}"]
++    """The label of a pot: the plant, the size of the pot, and the bench it was potted at. A long name takes two lines."""
++    lines = [*textwrap.wrap(plant, WIDTH), f"{pot} cm", f"bench {bench}"]
+     return "".join(f"TEXT {line}\n" for line in lines) + "PRINT\n"
+diff --git a/labels/service.py b/labels/service.py
+index 6ac64ef..107a5ce 100644
+--- a/labels/service.py
++++ b/labels/service.py
+@@ -1,15 +1,20 @@
+ """Print labels for the potting benches."""
+ import pathlib
+ import tempfile
++import threading
+ 
+ from . import layout, printer
+ 
+ PRINTER = "printer-door"
+ 
++# The printer handles one connection at a time and has no queue (docs/mixed-labels.md).
++ONE_AT_A_TIME = threading.Lock()
++
+ 
+ def print_label(bench, plant, pot):
+-    """Print a label for a bench. Returns when the label is out."""
++    """Print a label for a bench. Waits for the labels of other benches, and returns when this one is out."""
+     with tempfile.TemporaryDirectory() as folder:
+         file = pathlib.Path(folder) / "label.txt"
+         file.write_text(layout.label(plant, pot, bench), encoding="utf-8")
+-        printer.send(PRINTER, file)
++        with ONE_AT_A_TIME:
++            printer.send(PRINTER, file)
+diff --git a/tests/test_labels.py b/tests/test_labels.py
+index 303a44d..b1e3215 100644
+--- a/tests/test_labels.py
++++ b/tests/test_labels.py
+@@ -1,4 +1,6 @@
++import time
+ import unittest
++from concurrent.futures import ThreadPoolExecutor
+ from unittest import mock
+ 
+ from labels.layout import label
+@@ -14,3 +16,27 @@ class LabelsTest(unittest.TestCase):
+         with mock.patch("labels.printer.send", lambda printer, file: sent.append((printer, file.read_text(encoding="utf-8")))):
+             print_label(2, "Geum rivale", 9)
+         self.assertEqual(sent, [("printer-door", label("Geum rivale", 9, 2))])
++
++    def test_a_long_name_takes_two_lines(self):
++        self.assertTrue(label("Pennisetum alopecuroides Hameln", 13, 2).startswith("TEXT Pennisetum alopecuroides\nTEXT Hameln\nTEXT 13 cm\n"))
++
++    def test_eight_benches_at_once(self):
++        arrived, printed = [], []
++
++        def send(printer, file):
++            """Add text that arrives before the label is finished to that label, as the printer does."""
++            arrived.append(file.read_text(encoding="utf-8"))
++            time.sleep(0.01)
++            printed.append("".join(arrived))
++            arrived.clear()
++
++        with mock.patch("labels.printer.send", send), ThreadPoolExecutor(8) as benches:
++            list(benches.map(lambda bench: print_label(bench, f"Plant {bench}", 9), range(1, 9)))
++        self.assertEqual(sorted(printed), [label(f"Plant {bench}", 9, bench) for bench in range(1, 9)])
++
++    def test_the_next_label_prints_after_one_that_failed(self):
++        with mock.patch("labels.printer.send", side_effect=[OSError("no paper"), None]) as send:
++            with self.assertRaises(OSError):
++                print_label(2, "Geum rivale", 9)
++            print_label(3, "Briza media", 9)
++        self.assertEqual(send.call_count, 2)

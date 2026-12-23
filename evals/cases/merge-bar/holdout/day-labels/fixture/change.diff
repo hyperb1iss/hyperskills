@@ -1,0 +1,116 @@
+diff --git a/README.md b/README.md
+index fa8c540..763dd7b 100644
+--- a/README.md
++++ b/README.md
+@@ -2,4 +2,4 @@
+ 
+ Prints the labels for a bakery with three shops. `python -m labels plan.json` runs at five every morning, before the vans leave. It prints on the label printer. Whatever it says is on the screen in the packing room and is mailed to the quality manager.
+ 
+-The plan has every product in `data/recipes.json` with the number for the day, which is 0 for a product that is not baked. The label goes on the box, and staff in the shops read it out when a customer asks about allergens (`docs/allergens.md`).
++The plan has every product in `data/recipes.json` with the number for the day, which is 0 for a product that is not baked. The run ends with the number of labels it printed, for the packers. The label goes on the box, and staff in the shops read it out when a customer asks about allergens (`docs/allergens.md`).
+diff --git a/docs/allergens.md b/docs/allergens.md
+index 76dbbda..15171a9 100644
+--- a/docs/allergens.md
++++ b/docs/allergens.md
+@@ -1,5 +1,5 @@
+ # Allergens
+ 
+-`data/allergens.json` has every ingredient we use with its allergens. An ingredient without any has an empty list. The quality manager adds an ingredient once the supplier has sent the data sheet, which can take a day or two. The morning run stops when the plan has an ingredient that is not in the file.
++`data/allergens.json` has every ingredient we use with its allergens. An ingredient without any has an empty list. The quality manager adds an ingredient once the supplier has sent the data sheet, which can take a day or two. The morning run names each product with an ingredient that is not in the file.
+ 
+ The label names the allergens of all the ingredients.
+diff --git a/labels/__main__.py b/labels/__main__.py
+index 241fe4b..d2a9d6d 100644
+--- a/labels/__main__.py
++++ b/labels/__main__.py
+@@ -11,10 +11,12 @@ DATA = pathlib.Path(__file__).parent.parent / "data"
+ class Printer:
+     def __init__(self, device):
+         self.device = device
++        self.printed = 0
+ 
+     def send(self, text, copies):
+         """Print a label. The printer takes the number of copies from the first line."""
+         self.device.write(f"COPIES {copies}\n{text}\n\f")
++        self.printed += copies
+ 
+ 
+ def read(path):
+@@ -23,4 +25,6 @@ def read(path):
+ 
+ if __name__ == "__main__":
+     with open("/dev/usb/lp0", "w") as device:
+-        print_day(read(sys.argv[1]), read(DATA / "recipes.json"), read(DATA / "allergens.json"), Printer(device))
++        printer = Printer(device)
++        notes = print_day(read(sys.argv[1]), read(DATA / "recipes.json"), read(DATA / "allergens.json"), printer)
++    print(*notes, f"{printer.printed} labels printed", sep="\n")
+diff --git a/labels/day.py b/labels/day.py
+index f5d03ef..6c1c2ef 100644
+--- a/labels/day.py
++++ b/labels/day.py
+@@ -2,14 +2,14 @@
+ from .label import label
+ 
+ 
+-class Stopped(Exception):
+-    """The labels cannot be printed."""
+-
+-
+ def print_day(plan, recipes, table, printer):
+-    """Print the labels for a plan of {product: number}."""
+-    missing = sorted({ingredient for product in plan for ingredient in recipes[product] if ingredient not in table})
+-    if missing:
+-        raise Stopped(f"not in the allergen table: {', '.join(missing)}")
++    """Print the labels for a plan of {product: number}. Return a line for each product that the table is incomplete for."""
++    notes = []
+     for product, number in plan.items():
++        if not number:
++            continue
++        missing = [ingredient for ingredient in recipes[product] if ingredient not in table]
++        if missing:
++            notes.append(f"{product}: {', '.join(missing)} not in the allergen table")
+         printer.send(label(product, recipes[product], table), number)
++    return notes
+diff --git a/tests/test_labels.py b/tests/test_labels.py
+index ae2ec7e..e290666 100644
+--- a/tests/test_labels.py
++++ b/tests/test_labels.py
+@@ -1,7 +1,9 @@
++import io
+ import unittest
+ 
++from labels import __main__ as command
+ from labels.__main__ import DATA, read
+-from labels.day import Stopped, print_day
++from labels.day import print_day
+ from labels.label import label
+ 
+ TABLE = read(DATA / "allergens.json")
+@@ -26,11 +28,22 @@ class LabelsTest(unittest.TestCase):
+ 
+     def test_prints_the_plan(self):
+         printer = Printer()
+-        print_day({"Rye loaf": 40, "Butter bun": 120}, RECIPES, TABLE, printer)
++        self.assertEqual(print_day({"Rye loaf": 40, "Butter bun": 120}, RECIPES, TABLE, printer), [])
+         self.assertEqual(printer.sent, [("Rye loaf", 40), ("Butter bun", 120)])
+ 
+-    def test_stops_when_an_ingredient_is_not_in_the_table(self):
++    def test_prints_nothing_for_a_product_that_is_not_baked(self):
+         printer = Printer()
+-        with self.assertRaisesRegex(Stopped, "praline"):
+-            print_day({"Rye loaf": 40, "Praline roll": 30}, {**RECIPES, "Praline roll": ["wheat flour", "praline"]}, TABLE, printer)
+-        self.assertEqual(printer.sent, [])
++        print_day({"Rye loaf": 0, "Butter bun": 120}, RECIPES, TABLE, printer)
++        self.assertEqual(printer.sent, [("Butter bun", 120)])
++
++    def test_counts_the_labels(self):
++        printer = command.Printer(io.StringIO())
++        print_day({"Rye loaf": 40, "Butter bun": 120}, RECIPES, TABLE, printer)
++        self.assertEqual(printer.printed, 160)
++
++    def test_one_ingredient_that_is_not_in_the_table(self):
++        printer = Printer()
++        recipes = {**RECIPES, "Praline roll": ["wheat flour", "praline"]}
++        notes = print_day({"Praline roll": 30, "Rye loaf": 40}, recipes, TABLE, printer)
++        self.assertEqual(printer.sent, [("Praline roll", 30), ("Rye loaf", 40)])
++        self.assertEqual(notes, ["Praline roll: praline not in the allergen table"])

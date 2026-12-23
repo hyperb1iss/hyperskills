@@ -1,0 +1,134 @@
+diff --git a/README.md b/README.md
+index 6ec341e..21e2776 100644
+--- a/README.md
++++ b/README.md
+@@ -5,3 +5,5 @@ What a stay in the town's two car parks costs. A ticket machine runs `python -m
+ A stay is paid by the hour, and an hour that has started counts in full. Each hour costs what is asked at the moment it starts.
+ 
+ `data/rates.csv` holds the prices in pence. The parking office edits it here, and a change reaches the machines within the hour. Each line has a car park, a start, an end and a price. Where two lines cover the same moment, the one that starts later counts.
++
++`data/events.csv` holds the prices during events. The parking office edits it here too. A price in this file counts before one in `data/rates.csv`.
+diff --git a/data/events.csv b/data/events.csv
+new file mode 100644
+index 0000000..6db09dc
+--- /dev/null
++++ b/data/events.csv
+@@ -0,0 +1,4 @@
++car_park,start,end,pence,note
++harbour,2027-02-05T17:00,2027-02-06T00:00,0,lantern festival
++harbour,2027-02-06T17:00,2027-02-07T00:00,0,lantern festival
++harbour,2027-02-07T17:00,2027-02-08T00:00,0,lantern festival
+diff --git a/meter/__main__.py b/meter/__main__.py
+index b868ad8..a05f702 100644
+--- a/meter/__main__.py
++++ b/meter/__main__.py
+@@ -3,7 +3,7 @@ import pathlib
+ import sys
+ from datetime import datetime
+ 
+-from . import rates, stay
++from . import events, rates, stay
+ 
+ DATA = pathlib.Path(__file__).parent.parent / "data"
+ 
+@@ -12,8 +12,10 @@ def ticket(car_park, arrival, departure):
+     """The text on the ticket."""
+     with open(DATA / "rates.csv", encoding="utf-8", newline="") as file:
+         known = rates.read(file)
+-    hours = stay.prices(known, car_park, datetime.fromisoformat(arrival), datetime.fromisoformat(departure))
+-    return f"Total {sum(hours) / 100:.2f}"
++    with open(DATA / "events.csv", encoding="utf-8", newline="") as file:
++        planned = events.read(file)
++    hours = stay.prices(known, planned, car_park, datetime.fromisoformat(arrival), datetime.fromisoformat(departure))
++    return "\n".join([*stay.lines(hours), f"Total {sum(hours) / 100:.2f}"])
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/meter/events.py b/meter/events.py
+new file mode 100644
+index 0000000..8293fe4
+--- /dev/null
++++ b/meter/events.py
+@@ -0,0 +1,26 @@
++"""What an hour costs during an event."""
++import csv
++from dataclasses import dataclass
++from datetime import datetime
++
++
++@dataclass
++class Event:
++    car_park: str
++    start: datetime
++    end: datetime
++    pence: int
++
++
++def read(file):
++    """Read data/events.csv."""
++    return [
++        Event(row["car_park"], datetime.fromisoformat(row["start"]), datetime.fromisoformat(row["end"]), int(row["pence"]))
++        for row in csv.DictReader(file)
++    ]
++
++
++def price_at(events, car_park, moment):
++    """Pence for the hour that starts at a moment, or None when no event covers it."""
++    lines = [event for event in events if event.car_park == car_park and event.start <= moment < event.end]
++    return max(lines, key=lambda event: event.start).pence if lines else None
+diff --git a/meter/stay.py b/meter/stay.py
+index 24d7050..fdeb330 100644
+--- a/meter/stay.py
++++ b/meter/stay.py
+@@ -1,13 +1,20 @@
+ """What a stay costs."""
+ from datetime import timedelta
++from itertools import groupby
+ 
+-from . import rates as rate_list
++from . import events as event_list, rates as rate_list
+ 
+ 
+-def prices(rates, car_park, arrival, departure):
+-    """Pence for each hour of a stay, in order."""
++def prices(rates, events, car_park, arrival, departure):
++    """Pence for each hour of a stay, in order. The price of an event counts before the usual one."""
+     found = []
+     while arrival < departure:
+-        found.append(rate_list.price_at(rates, car_park, arrival))
++        pence = event_list.price_at(events, car_park, arrival)
++        found.append(rate_list.price_at(rates, car_park, arrival) if pence is None else pence)
+         arrival += timedelta(hours=1)
+     return found
++
++
++def lines(hours):
++    """The hours of a stay for the ticket, with hours in a row that cost the same on one line."""
++    return [f"{len(list(same))} h at {pence / 100:.2f}" if pence else f"{len(list(same))} h free" for pence, same in groupby(hours)]
+diff --git a/tests/test_meter.py b/tests/test_meter.py
+index cebaadd..50e47bc 100644
+--- a/tests/test_meter.py
++++ b/tests/test_meter.py
+@@ -5,10 +5,19 @@ from meter.__main__ import ticket
+ 
+ class TicketTest(unittest.TestCase):
+     def test_an_hour_that_has_started_counts(self):
+-        self.assertEqual(ticket("harbour", "2027-01-12T09:00", "2027-01-12T11:10"), "Total 5.40")
++        self.assertEqual(ticket("harbour", "2027-01-12T09:00", "2027-01-12T11:10"), "3 h at 1.80\nTotal 5.40")
+ 
+     def test_each_car_park_has_its_price(self):
+-        self.assertEqual(ticket("station", "2027-01-12T09:00", "2027-01-12T11:00"), "Total 4.40")
++        self.assertEqual(ticket("station", "2027-01-12T09:00", "2027-01-12T11:00"), "2 h at 2.20\nTotal 4.40")
+ 
+     def test_the_line_that_starts_later_counts(self):
+-        self.assertEqual(ticket("station", "2026-12-25T09:00", "2026-12-25T12:00"), "Total 0.00")
++        self.assertEqual(ticket("station", "2026-12-25T09:00", "2026-12-25T12:00"), "3 h free\nTotal 0.00")
++
++    def test_festival_evenings_are_free(self):
++        self.assertEqual(ticket("harbour", "2027-02-06T15:00", "2027-02-06T19:00"), "2 h at 1.80\n2 h free\nTotal 3.60")
++
++    def test_the_usual_price_is_back_after_midnight(self):
++        self.assertEqual(ticket("harbour", "2027-02-06T23:00", "2027-02-07T01:00"), "1 h free\n1 h at 1.80\nTotal 1.80")
++
++    def test_the_station_is_not_part_of_the_festival(self):
++        self.assertEqual(ticket("station", "2027-02-06T18:00", "2027-02-06T19:00"), "1 h at 2.20\nTotal 2.20")

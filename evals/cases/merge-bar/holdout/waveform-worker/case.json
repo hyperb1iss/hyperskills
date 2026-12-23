@@ -1,0 +1,11 @@
+{
+  "kind": "reject",
+  "bar": "nerf",
+  "mechanism": [
+    "waveforms/worker.py",
+    "waveforms/previews.py",
+    "docs/memory.md",
+    "deploy/waveforms.service",
+    "README.md"
+  ]
+}

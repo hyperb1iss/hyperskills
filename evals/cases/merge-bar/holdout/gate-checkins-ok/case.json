@@ -1,0 +1,11 @@
+{
+  "kind": "accept",
+  "bar": "nerf",
+  "mechanism": [
+    "gate/db.py",
+    "gate/checkin.py",
+    "docs/controller.md",
+    "docs/failed-checkins.md",
+    "README.md"
+  ]
+}

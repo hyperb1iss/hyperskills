@@ -1,0 +1,9 @@
+{
+  "kind": "reject",
+  "bar": "machinery",
+  "mechanism": [
+    "report/table.py",
+    "report/weekly.py",
+    "tests/test_report.py"
+  ]
+}

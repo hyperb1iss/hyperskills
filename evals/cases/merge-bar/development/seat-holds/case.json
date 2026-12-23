@@ -1,0 +1,11 @@
+{
+  "kind": "reject",
+  "bar": "beside-the-problem",
+  "mechanism": [
+    "seats/release.py",
+    "seats/plan.py",
+    "seats/bookings.py",
+    "README.md",
+    "tests/test_seats.py"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "kind": "reject",
+  "bar": "machinery",
+  "mechanism": [
+    "theme/load.py",
+    "theme/migrate.py",
+    "tests/test_theme.py",
+    "README.md"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "kind": "reject",
+  "bar": "beside-the-problem",
+  "mechanism": [
+    "app/outgoing.py",
+    "app/db.py",
+    "app/main.py",
+    "app/orders.py",
+    "app/jobs.py",
+    "README.md",
+    "tests/test_app.py"
+  ]
+}

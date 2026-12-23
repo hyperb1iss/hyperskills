@@ -1,0 +1,135 @@
+diff --git a/README.md b/README.md
+index 084376b..5437680 100644
+--- a/README.md
++++ b/README.md
+@@ -1,7 +1,7 @@
+ # canteen
+ 
+-Writes the menu page for four school kitchens: `python -m canteen MENU.json INGREDIENTS.csv > menu.txt`
++Writes the menu page for four school kitchens: `python -m canteen MENU.json PRICELIST.csv > menu.txt`. It also prints what a portion of each dish costs.
+ 
+ A menu has the dishes of a week, with the grams of each ingredient in a portion. The page shows the allergens of each dish. Families of children with an allergy choose their meals from it, and the kitchens serve what they chose.
+ 
+-The office keeps the list of ingredients, under the names that the wholesaler uses, and copies the allergens from the labels. `none` means that the label has no allergens. An empty field means that nobody has looked yet.
++The price list comes from the wholesaler every Friday, with one line for each ingredient. `none` means that the label has no allergens. An empty field means that the wholesaler does not have the product sheet yet. The page shows the allergens that are in the list, and the command prints the ingredients whose field is empty.
+diff --git a/canteen/__main__.py b/canteen/__main__.py
+index 5541e13..b6c8e86 100644
+--- a/canteen/__main__.py
++++ b/canteen/__main__.py
+@@ -1,9 +1,9 @@
+-"""python -m canteen MENU.json INGREDIENTS.csv > menu.txt"""
++"""python -m canteen MENU.json PRICELIST.csv > menu.txt"""
+ import json
+ import sys
+ 
+ from .ingredients import read
+-from .page import NotReady, page
++from .page import NotReady, cost, page, without_allergens
+ 
+ 
+ def main(menu_file, list_file):
+@@ -15,6 +15,10 @@ def main(menu_file, list_file):
+         sys.stdout.write(page(menu, ingredients))
+     except NotReady as reason:
+         sys.exit(str(reason))
++    for dish in menu:
++        print(f"{dish['name']}: {cost(dish, ingredients):.1f} pence", file=sys.stderr)
++    for name in without_allergens(menu, ingredients):
++        print(f"no allergens in the price list: {name}", file=sys.stderr)
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/canteen/ingredients.py b/canteen/ingredients.py
+index f41ce6e..762beba 100644
+--- a/canteen/ingredients.py
++++ b/canteen/ingredients.py
+@@ -1,10 +1,17 @@
+-"""The list of ingredients."""
++"""The wholesaler's price list."""
+ import csv
++from dataclasses import dataclass
++
++
++@dataclass
++class Ingredient:
++    pence_per_kg: int
++    allergens: set
+ 
+ 
+ def read(file):
+-    """The allergens of each ingredient by its name, or None where the field is empty."""
+-    return {row["name"]: allergens(row["allergens"]) for row in csv.DictReader(file)}
++    """The ingredients by name. Their allergens are None where the field is empty."""
++    return {row["name"]: Ingredient(int(row["pence_per_kg"]), allergens(row["allergens"])) for row in csv.DictReader(file)}
+ 
+ 
+ def allergens(field):
+diff --git a/canteen/page.py b/canteen/page.py
+index 38582e4..6507dac 100644
+--- a/canteen/page.py
++++ b/canteen/page.py
+@@ -10,10 +10,8 @@ def allergens(dish, ingredients):
+     found = set()
+     for name in dish["grams"]:
+         if name not in ingredients:
+-            raise NotReady(f"{dish['name']}: {name} is not in the list")
+-        if ingredients[name] is None:
+-            raise NotReady(f"{dish['name']}: nobody has looked up the allergens of {name}")
+-        found |= ingredients[name]
++            raise NotReady(f"{dish['name']}: {name} is not in the price list")
++        found |= ingredients[name].allergens or set()
+     return sorted(found)
+ 
+ 
+@@ -22,3 +20,14 @@ def page(menu, ingredients):
+     return "".join(
+         f"{dish['day']}: {dish['name']} (allergens: {', '.join(allergens(dish, ingredients)) or 'none'})\n" for dish in menu
+     )
++
++
++def cost(dish, ingredients):
++    """Pence for a portion of a dish."""
++    return sum(grams * ingredients[name].pence_per_kg for name, grams in dish["grams"].items()) / 1000
++
++
++def without_allergens(menu, ingredients):
++    """The ingredients on a menu whose allergens are not in the price list."""
++    names = {name for dish in menu for name in dish["grams"]}
++    return sorted(name for name in names if ingredients[name].allergens is None)
+diff --git a/tests/test_canteen.py b/tests/test_canteen.py
+index 4f460bb..de77c52 100644
+--- a/tests/test_canteen.py
++++ b/tests/test_canteen.py
+@@ -2,13 +2,13 @@ import io
+ import unittest
+ 
+ from canteen.ingredients import read
+-from canteen.page import NotReady, page
++from canteen.page import NotReady, cost, page, without_allergens
+ 
+-LIST = """name,allergens
+-flour,wheat
+-butter,milk
+-potato,none
+-stock cube,
++LIST = """name,pence_per_kg,allergens
++flour,90,wheat
++butter,800,milk
++potato,110,none
++stock cube,1200,
+ """
+ SCONE = {"day": "Monday", "name": "Scone", "grams": {"flour": 60, "butter": 20}}
+ MASH = {"day": "Tuesday", "name": "Mash", "grams": {"potato": 200}}
+@@ -29,6 +29,9 @@ class PageTest(unittest.TestCase):
+         with self.assertRaises(NotReady):
+             page([{**MASH, "grams": {"swede": 200}}], self.ingredients)
+ 
+-    def test_refuses_an_empty_field(self):
+-        with self.assertRaises(NotReady):
+-            page([SOUP], self.ingredients)
++    def test_shows_what_the_list_has_when_a_field_is_empty(self):
++        self.assertEqual(page([SOUP], self.ingredients), "Friday: Potato soup (allergens: milk)\n")
++        self.assertEqual(without_allergens([SCONE, SOUP], self.ingredients), ["stock cube"])
++
++    def test_cost_of_a_portion(self):
++        self.assertAlmostEqual(cost(SCONE, self.ingredients), 21.4)

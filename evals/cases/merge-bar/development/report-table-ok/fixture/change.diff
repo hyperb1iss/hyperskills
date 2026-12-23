@@ -1,0 +1,62 @@
+diff --git a/b/report/budget.py b/report/budget.py
+new file mode 100644
+index 0000000..05eca41
+--- /dev/null
++++ b/report/budget.py
+@@ -0,0 +1,7 @@
++"""The monthly budget report. Finance wants a rule under the header."""
++from .table import table
++
++
++def budget(lines):
++    """lines holds (team, planned, spent)."""
++    return table([["team", "planned", "spent"], *sorted(lines)], align="<>>", header_rule="-")
+diff --git a/report/table.py b/report/table.py
+index 2cbdf03..1095b34 100644
+--- a/report/table.py
++++ b/report/table.py
+@@ -1,7 +1,11 @@
+-"""Text tables for the weekly report."""
++"""Text tables for reports."""
+ 
+ 
+-def table(rows):
+-    """Line up the columns of rows."""
+-    widths = [max(len(str(row[i])) for row in rows) for i in range(len(rows[0]))]
+-    return "\n".join("  ".join(str(cell).ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
++def table(rows, align, header_rule=None):
++    """Line up the columns of rows. align holds "<" or ">" for each column; header_rule is repeated under the first row."""
++    cells = [[str(cell) for cell in row] for row in rows]
++    widths = [max(len(row[i]) for row in cells) for i in range(len(cells[0]))]
++    lines = ["  ".join(f"{cell:{side}{width}}" for side, cell, width in zip(align, row, widths)).rstrip() for row in cells]
++    if header_rule:
++        lines.insert(1, "  ".join(header_rule * width for width in widths))
++    return "\n".join(lines)
+diff --git a/report/weekly.py b/report/weekly.py
+index 1cd07fd..2e08f85 100644
+--- a/report/weekly.py
++++ b/report/weekly.py
+@@ -3,4 +3,4 @@ from .table import table
+ 
+ 
+ def weekly(totals):
+-    return table([["team", "done"], *sorted(totals.items())])
++    return table([["team", "done"], *sorted(totals.items())], align="<>")
+diff --git a/tests/test_report.py b/tests/test_report.py
+index 33ff74b..c25ca0b 100644
+--- a/tests/test_report.py
++++ b/tests/test_report.py
+@@ -1,8 +1,12 @@
+ import unittest
+ 
++from report.budget import budget
+ from report.weekly import weekly
+ 
+ 
+ class ReportTest(unittest.TestCase):
+     def test_weekly(self):
+-        self.assertEqual(weekly({"web": 4, "ops": 12}), "team  done\nops   12\nweb   4")
++        self.assertEqual(weekly({"web": 4, "ops": 12}), "team  done\nops     12\nweb      4")
++
++    def test_budget(self):
++        self.assertEqual(budget([("web", 90, 100)]), "team  planned  spent\n----  -------  -----\nweb        90    100")
