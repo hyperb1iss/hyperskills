@@ -46,4 +46,4 @@ Keep useful alternatives nonblocking when the current design meets its contracts
 
 Report the most consequential findings first. Be direct about a tangled implementation without making the review personal. Name verified strengths when they constrain the remedy, such as a correctly centralized authorization boundary that should stay intact.
 
-A structural review should finish with a ranked recommendation, not an inventory of everything that could be redesigned. Connect each required change to a present maintenance consequence and preserve the author's valid choices. Use the [report guidance](../SKILL.md#write-an-actionable-report) to distinguish merge conditions from optional architectural directions.
+A structural review should finish with a ranked recommendation, not an inventory of everything that could be redesigned. Connect each required change to a present maintenance consequence and preserve the author's valid choices. Use the [report guidance](../SKILL.md#the-report) to distinguish merge conditions from optional architectural directions.
