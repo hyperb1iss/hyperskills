@@ -19,9 +19,12 @@ Case directories under `evals/cases/` and `evals/field/` are summarized with a f
 ```text
 hyperskills/
 ├── .claude-plugin/
+│   ├── icon.png
 │   ├── marketplace.json
 │   └── plugin.json
 ├── .github/
+│   ├── ISSUE_TEMPLATE/
+│   │   └── skill-misfire.yml
 │   └── workflows/
 │       ├── ci.yml
 │       ├── prepare-release.yml
@@ -34,10 +37,18 @@ hyperskills/
 ├── AGENTS.md
 ├── CHANGELOG.md
 ├── CLAUDE.md
+├── CONTRIBUTING.md
 ├── LICENSE
 ├── Makefile
 ├── README.md
+├── SECURITY.md
 ├── docs/
+│   ├── images/
+│   │   ├── art.html
+│   │   ├── banner.png
+│   │   ├── logo.svg
+│   │   ├── results.png
+│   │   └── social-preview.png
 │   ├── library-review-2026-09.md
 │   ├── library-review-2026-10.md
 │   └── releases.md
