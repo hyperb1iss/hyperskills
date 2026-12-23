@@ -1,6 +1,6 @@
 {
   "name": "hyperskills",
-  "version": "3.13.5",
+  "version": "3.13.6",
   "description": "Agent skills for the things strong models still get wrong: fixing every copy of a bug, carrying a pull request all the way through, code review, Git surgery, terminal UI design, planning, research, multi-agent work, prose editing, and demo reels that test the product.",
   "author": {
     "name": "Stefanie Jane",
