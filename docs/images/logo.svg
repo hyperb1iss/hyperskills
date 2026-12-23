@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-512 -512 1024 1024" role="img" aria-label="hyperskills">
+  <rect x="-512" y="-512" width="1024" height="1024" rx="224" fill="#0a0812" />
+  <line x1="-285.8" y1="285.8" x2="0" y2="404.2" stroke="#e135ff" stroke-width="9" stroke-opacity="0.7" />
+  <line x1="-285.8" y1="285.8" x2="0" y2="167.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="-285.8" y1="285.8" x2="-167.4" y2="0" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="-285.8" y1="285.8" x2="-404.2" y2="0" stroke="#e135ff" stroke-width="9" stroke-opacity="0.7" />
+  <line x1="0" y1="404.2" x2="285.8" y2="285.8" stroke="#e135ff" stroke-width="9" stroke-opacity="0.7" />
+  <line x1="0" y1="404.2" x2="118.4" y2="118.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="0" y1="404.2" x2="-118.4" y2="118.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="0" y1="167.4" x2="285.8" y2="285.8" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="0" y1="167.4" x2="118.4" y2="-118.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.3" />
+  <line x1="0" y1="167.4" x2="-118.4" y2="-118.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.3" />
+  <line x1="285.8" y1="285.8" x2="404.2" y2="0" stroke="#e135ff" stroke-width="9" stroke-opacity="0.7" />
+  <line x1="285.8" y1="285.8" x2="167.4" y2="0" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="-167.4" y1="0" x2="118.4" y2="118.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.3" />
+  <line x1="-167.4" y1="0" x2="118.4" y2="-118.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.3" />
+  <line x1="-167.4" y1="0" x2="-285.8" y2="-285.8" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="118.4" y1="118.4" x2="404.2" y2="0" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="118.4" y1="118.4" x2="0" y2="-167.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.3" />
+  <line x1="118.4" y1="-118.4" x2="404.2" y2="0" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="118.4" y1="-118.4" x2="0" y2="-404.2" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="404.2" y1="0" x2="285.8" y2="-285.8" stroke="#e135ff" stroke-width="9" stroke-opacity="0.7" />
+  <line x1="-404.2" y1="0" x2="-118.4" y2="118.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="-404.2" y1="0" x2="-118.4" y2="-118.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="-404.2" y1="0" x2="-285.8" y2="-285.8" stroke="#e135ff" stroke-width="9" stroke-opacity="0.7" />
+  <line x1="-118.4" y1="118.4" x2="167.4" y2="0" stroke="#e135ff" stroke-width="9" stroke-opacity="0.3" />
+  <line x1="-118.4" y1="118.4" x2="0" y2="-167.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.3" />
+  <line x1="-118.4" y1="-118.4" x2="167.4" y2="0" stroke="#e135ff" stroke-width="9" stroke-opacity="0.3" />
+  <line x1="-118.4" y1="-118.4" x2="0" y2="-404.2" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="167.4" y1="0" x2="285.8" y2="-285.8" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="-285.8" y1="-285.8" x2="0" y2="-167.4" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="-285.8" y1="-285.8" x2="0" y2="-404.2" stroke="#e135ff" stroke-width="9" stroke-opacity="0.7" />
+  <line x1="0" y1="-167.4" x2="285.8" y2="-285.8" stroke="#e135ff" stroke-width="9" stroke-opacity="0.5" />
+  <line x1="0" y1="-404.2" x2="285.8" y2="-285.8" stroke="#e135ff" stroke-width="9" stroke-opacity="0.7" />
+  <circle cx="-285.8" cy="285.8" r="17" fill="#e135ff" />
+  <circle cx="0" cy="404.2" r="17" fill="#e135ff" />
+  <circle cx="0" cy="167.4" r="17" fill="#e135ff" />
+  <circle cx="285.8" cy="285.8" r="17" fill="#e135ff" />
+  <circle cx="-167.4" cy="0" r="17" fill="#e135ff" />
+  <circle cx="118.4" cy="118.4" r="17" fill="#e135ff" />
+  <circle cx="118.4" cy="-118.4" r="17" fill="#e135ff" />
+  <circle cx="404.2" cy="0" r="17" fill="#e135ff" />
+  <circle cx="-404.2" cy="0" r="17" fill="#e135ff" />
+  <circle cx="-118.4" cy="118.4" r="17" fill="#e135ff" />
+  <circle cx="-118.4" cy="-118.4" r="17" fill="#e135ff" />
+  <circle cx="167.4" cy="0" r="17" fill="#e135ff" />
+  <circle cx="-285.8" cy="-285.8" r="17" fill="#e135ff" />
+  <circle cx="0" cy="-167.4" r="17" fill="#e135ff" />
+  <circle cx="0" cy="-404.2" r="17" fill="#e135ff" />
+  <circle cx="285.8" cy="-285.8" r="17" fill="#e135ff" />
+  <polyline points="-285.8,285.8 0,167.4 -118.4,-118.4 167.4,0 285.8,-285.8" fill="none" stroke="#80ffea" stroke-linejoin="round" stroke-linecap="round" stroke-width="56" />
+  <circle cx="-285.8" cy="285.8" r="39.2" fill="#80ffea" />
+  <circle cx="0" cy="167.4" r="39.2" fill="#80ffea" />
+  <circle cx="-118.4" cy="-118.4" r="39.2" fill="#80ffea" />
+  <circle cx="167.4" cy="0" r="39.2" fill="#80ffea" />
+  <circle cx="285.8" cy="-285.8" r="64.4" fill="#ff6ac1" />
+</svg>

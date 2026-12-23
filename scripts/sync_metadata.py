@@ -156,7 +156,10 @@ def synchronize(root: Path, check: bool = False) -> list[str]:
             raise ValueError(f"skill entrypoint is ignored by Git: {directory.name}")
     badge = (
         '<p align="center">\n'
-        f'  <img src="https://img.shields.io/badge/Skills-{count}-e135ff?style=for-the-badge&logo=anthropic&logoColor=white" alt="{count} Skills">\n'
+        f'  <img src="https://img.shields.io/badge/Skills-{count}-e135ff?style=for-the-badge" alt="{count} Skills">\n'
+        '  <a href="https://github.com/hyperb1iss/hyperskills/releases/latest"><img src="https://img.shields.io/github/v/release/hyperb1iss/hyperskills?style=for-the-badge&color=80ffea" alt="Latest release"></a>\n'
+        '  <a href="https://www.skills.sh/hyperb1iss/hyperskills"><img src="https://img.shields.io/badge/on-skills.sh-f1fa8c?style=for-the-badge" alt="On skills.sh"></a>\n'
+        '  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff6ac1?style=for-the-badge" alt="MIT License"></a>\n'
         "</p>"
     )
     replacements = {

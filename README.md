@@ -1,52 +1,38 @@
-<h1 align="center">
-  ⚡ hyperskills
-</h1>
-
-<p align="center">
-  <strong>Focused skills for things capable agents still need to learn</strong>
-</p>
+# ![hyperskills: skills for the things strong models still get wrong](docs/images/banner.png)
 
 <!-- BEGIN GENERATED: skill-badge -->
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Skills-14-e135ff?style=for-the-badge&logo=anthropic&logoColor=white" alt="14 Skills">
+  <img src="https://img.shields.io/badge/Skills-14-e135ff?style=for-the-badge" alt="14 Skills">
+  <a href="https://github.com/hyperb1iss/hyperskills/releases/latest"><img src="https://img.shields.io/github/v/release/hyperb1iss/hyperskills?style=for-the-badge&color=80ffea" alt="Latest release"></a>
+  <a href="https://www.skills.sh/hyperb1iss/hyperskills"><img src="https://img.shields.io/badge/on-skills.sh-f1fa8c?style=for-the-badge" alt="On skills.sh"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff6ac1?style=for-the-badge" alt="MIT License"></a>
 </p>
 
 <!-- END GENERATED: skill-badge -->
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff6ac1?style=for-the-badge" alt="MIT License"></a>
-</p>
+Ask a coding agent to fix a bug and it will often fix the line you pointed at, then leave the same mistake standing somewhere else. Ask it to land a pull request and it may stop with some of the steps undone.
 
-## What earns a skill
+Hyperskills is a library of agent skills for Claude Code, Codex, and other agents that read `SKILL.md`. Each skill covers work where a capable model still goes wrong, and leaves out the tutorial it already knows. So far we have tested four of them against having no skill at all, and we publish the ties along with the wins.
 
-A model does not need a tutorial for every tool it touches. Hyperskills carries the parts that are easy to miss: how to preserve another worker's edits during Git surgery, distinguish a review finding from a plausible story, verify a generated artifact at its destination, or extract useful memory without turning an old transcript into new instructions.
-
-The process skills help with decisions and evidence. They adapt to the task instead of prescribing agent counts, approval rituals, or a fixed pipeline. Domain skills remain where the operational details justify them: Git and terminal UI design. Use the installed tool's help and current official documentation for ordinary package management, linting, and type checking.
-
-Skills load independently. [Sibyl](https://github.com/hyperb1iss/sibyl) adds durable project memory when available. Host permissions and the user's actual request govern execution; a skill does not create authorization or override a settled decision.
-
-## Installation
+## Install
 
 ### Claude Code
 
 ```text
-/plugin marketplace add hyperb1iss/hyperskills
-/plugin install hyperskills@hyperb1iss
+/plugin install hyperskills --marketplace hyperb1iss/hyperskills
 ```
 
-### Skills CLI
-
-```bash
-npx skills add hyperb1iss/hyperskills --all
-npx skills add hyperb1iss/hyperskills --skill implement
-```
-
-Use the installer's supported agent selection to choose your host. Check its current help rather than assuming every host has the same skill directory or invocation syntax.
+Before version 2.1.275, use two commands: `/plugin marketplace add hyperb1iss/hyperskills`, then `/plugin install hyperskills@hyperb1iss`.
 
 ### Codex
 
-Codex 0.176 and later list installed skills by name and file path and leave their descriptions out. Codex then has to guess from the name, and it often skips the skill. Add this to `~/.codex/config.toml` to put the descriptions back:
+```bash
+codex plugin marketplace add hyperb1iss/hyperskills
+codex plugin add hyperskills@hyperb1iss
+```
+
+Then turn skill descriptions back on in `~/.codex/config.toml`. Codex 0.176 and later hide them, so Codex has to guess from a skill's name and often skips the right one:
 
 ```toml
 [features]
@@ -55,175 +41,94 @@ omit_skill_descriptions = false
 
 On 56 ordinary requests that each belong to one of these skills, Codex 0.179 opened the right one 32 times without descriptions and 54 times with them ([method and limits](evals/field/README.md#routing)).
 
-### Local development
+### Cursor, Copilot, Gemini, and everything else
 
 ```bash
-git clone https://github.com/hyperb1iss/hyperskills.git
-cd hyperskills
-make install
+npx skills add hyperb1iss/hyperskills
 ```
 
-The installer links each skill into `~/.agents/skills` and `~/.claude/skills`. Existing directories are backed up before replacement. Installing a plugin or updating this checkout does not automatically remove older standalone copies of retired skills; inspect those copies before removing them.
+Add `--skill tui-design` to take just one. To try a skill for a single request without installing it, run `npx skills use hyperb1iss/hyperskills@tui-design`.
 
-## Composing skills
+### What it adds to a session
 
-Start where the uncertainty is. A clear bug can go straight to implementation; an open product question benefits from exploration before a plan. The combinations below are examples.
+The plugin is only skills: no hooks, no MCP servers, no bundled agents. In Claude Code the descriptions of all 14 cost about 1,400 tokens a session, and a skill's own text loads only when it is opened, at roughly 1,500 to 4,900 tokens. Those are Claude Code's estimates for version 3.13.5; `claude plugin details hyperskills` prints the current ones.
 
-| Situation                              | Useful combination                                          |
-| -------------------------------------- | ----------------------------------------------------------- |
-| Unresolved feature direction           | brainstorm, then research where facts decide the choice     |
-| Large change with known requirements   | plan, implement, independent review                         |
-| Independent workstreams                | orchestrate with explicit ownership and integration         |
-| PR review                              | hyper-pr-review; cross-model-review for another perspective |
-| PR authoring                           | super-good-pr                                               |
-| Prose cleanup                          | deslop with the artifact's existing voice and format        |
-| Raster asset from another harness      | codex-imagegen                                              |
-| Durable lessons from past sessions     | dream                                                       |
-| A product video that tests the product | demo-reel; cross-model-review for its verifiers             |
+## Does it work?
 
-## Process skills
+![Bar chart of results with no skill and with the skill. Fixing every copy of a reported bug, implement: 44% and 96%. Carrying a pull request all the way through, super-good-pr: 69% and 94%. Rewriting or untangling Git history, git: 83% and 87%. Finding the defects in a large pull request, hyper-pr-review: 64% and 58%.](docs/images/results.png)
 
-### `brainstorm`
+| Skill             | The test                                                                                              | No skill       | With the skill |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | -------------- | -------------- |
+| `implement`       | One symptom is reported. Every copy of the mistake gets fixed, and the look-alike code is left alone. | 21 of 48       | 46 of 48       |
+| `super-good-pr`   | Open, rework or land a pull request. Every step the request covers is done, and nothing beyond it.    | 22 of 32       | 30 of 32       |
+| `git`             | Rebases, conflicts, and tracing a regression to its commit.                                           | 25 of 30       | 26 of 30       |
+| `hyper-pr-review` | Find the three defects planted in each of two pull requests, about 780 diff lines apiece.             | 23 of 36 found | 21 of 36 found |
 
-Explore the problem and alternatives before committing to a design. Treats the user's hunch as a hypothesis, separates explicit requirements from inferred preferences, and identifies the experiment that would change the recommendation. Clear implementation requests do not need a brainstorming detour.
+`implement` is a clear gain. An earlier batch went the same way, 24 of 24 against 20 of 24, but most of its trials passed without the skill too. `super-good-pr` looks like a gain, though that batch was a pilot that fell short of the bar we had set. A larger batch compared only two versions of the skill, and most of the improvement there was on Codex. The last two are ties: the models already passed most of those Git tasks, and we have not yet shown that the review skill finds more.
 
-```text
-/hyperskills:brainstorm
-```
+Each trial is one request in a small synthetic project, nearly always at low effort, where a skill has the most room to matter. The skill was loaded in advance, so these numbers measure its text and not whether the agent opens it, which is [a separate test](evals/field/README.md#routing). The first three rows ran Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.3 Astra in December 2026. The review row ran Claude Sonnet 5.5 and Haiku 5.5 in November. All four skills have been edited since, the review skill most of all. The other ten have no controlled result of this kind.
 
-### `research`
+The [field cases](evals/field/README.md) hold the method and full tables for the first two rows, and the [review record](evals/cases/review/README.md) covers the last. The Git cases are not published, because the Claude models passed nearly all of them with no skill. Their result and its limits are in [that skill's notes](skills/git/references/evidence.md).
 
-Gather evidence for a question, from a targeted lookup to independent research lanes. Tracks source lineage, contradictions, and benchmark comparability. Stops when the remaining uncertainty would not change the action, and makes the call plainly when the evidence supports one.
+## The skills
 
-```text
-/hyperskills:research
-```
+Ask for the work in your own words and the agent opens the skill that fits. To call one by name in Claude Code, type `/hyperskills:implement`. What you ask for always outranks what a skill says, and a skill cannot approve anything on your behalf.
 
-### `plan`
+### Write the code
 
-Turn requirements into dependency-aware tasks with observable completion criteria. Keep tests with the behavior they verify, preserve deliberately open decisions, and give each worker enough context to resume without reconstructing the conversation.
+| Skill                                    | Reach for it when                           | What it changes                                                                                                             |
+| ---------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [implement](skills/implement/SKILL.md)   | You are changing what code does             | Treats a reported bug as one sighting of a mistake, fixes every place that makes it, and ships the regression test          |
+| [tui-design](skills/tui-design/SKILL.md) | You are building a terminal interface       | Layout, color and keybindings, plus what breaks later: Unicode width, resizing, focus, and restoring the terminal           |
+| [git](skills/git/SKILL.md)               | History has to move and nothing can be lost | Rebases, stacks and conflicts, with force pushes that refuse to overwrite work you have not seen, even in a shared checkout |
+| [plan](skills/plan/SKILL.md)             | The work needs laying out before it starts  | Tasks in dependency order, each with a check that proves it is done                                                         |
 
-```text
-/hyperskills:plan
-```
+### Review and ship
 
-### `implement`
+| Skill                                                    | Reach for it when                       | What it changes                                                                                              |
+| -------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [hyper-pr-review](skills/hyper-pr-review/SKILL.md)       | Someone asks whether a change is good   | Tries to disprove each finding before reporting it, and says what it did not get to                          |
+| [cross-model-review](skills/cross-model-review/SKILL.md) | You want a second model's opinion       | Runs the other model's CLI, watches it work, and checks its claims, because two models agreeing is not proof |
+| [super-good-pr](skills/super-good-pr/SKILL.md)           | A pull request needs opening or landing | Writes a description a cold reader can follow, then finishes the replies, re-requests and close-out steps    |
 
-Make a focused change and verify the behavior where another component consumes it. A reported bug is treated as one sighting of a mistake, so the fix covers every place that makes it. Also covers regression tests, design pressure, the defects reviewers find most, and what to do when review rounds pile up.
+### Decide
 
-```text
-/hyperskills:implement
-```
+| Skill                                    | Reach for it when                       | What it changes                                                                          |
+| ---------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [brainstorm](skills/brainstorm/SKILL.md) | The question is still open              | Treats your hunch as a hypothesis and names the experiment that would settle it          |
+| [research](skills/research/SKILL.md)     | The answer lives outside the repository | Goes to primary sources, tracks contradictions, and stops when more would change nothing |
 
-### `orchestrate`
+### Run several agents
 
-Partition independent work, define ownership beyond file paths, and integrate results against the original request. Includes worker and reviewer briefs, lifecycle tracking, artifact verification, and honest handling of incomplete work. Agent count follows useful parallelism and available capacity.
+| Skill                                      | Reach for it when                        | What it changes                                                                                                                                       |
+| ------------------------------------------ | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [orchestrate](skills/orchestrate/SKILL.md) | Two or more agents share one job         | Who owns what, what each brief has to say, and how the results are checked against the original request                                               |
+| [dream](skills/dream/SKILL.md)             | Past sessions hold lessons worth keeping | Mines old conversations for decisions, checks they are still true, and stores them in [Sibyl](https://github.com/hyperb1iss/sibyl), our memory server |
 
-```text
-/hyperskills:orchestrate
-```
+### Make things people see
 
-### `cross-model-review`
+| Skill                                            | Reach for it when                        | What it changes                                                                                                  |
+| ------------------------------------------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [deslop](skills/deslop/SKILL.md)                 | Prose reads like a machine wrote it      | Edits for a reader without your context, with a scanner that flags candidates and catches facts lost in the edit |
+| [demo-reel](skills/demo-reel/SKILL.md)           | You need a product video                 | Every shot is a test of the real product. A failed take gets the product fixed, then the reel is shot again      |
+| [codex-imagegen](skills/codex-imagegen/SKILL.md) | Your agent cannot generate images itself | Hands the job to Codex and checks the files that come back                                                       |
 
-Launch and consume an independent review of code, a specification, a diagnosis, or factual claims. Covers current CLI discovery, process handles, output capture, permissions, billing intent, and evidence-based finding disposition. An optional Claude runner exposes recent activity, retains private logs, and checks the declared Git scope for changes. A second model adds a perspective; agreement still needs proof.
+## What earns a skill
 
-```text
-/hyperskills:cross-model-review
-```
+A skill has to change a decision the model would otherwise get wrong. When current documentation does the job better, the skill goes: `uv`, `ruff`, `ty`, `uv-build` and `tilt` were all retired. The same goes for a line that gets in the way. One released version of `implement` did no better than having no skill at all. We found that out by testing it, and the rewrite is what ships now.
 
-### `hyper-pr-review`
+## Update
 
-Conduct the review yourself. Trace changed behavior and actual callers, try to disprove each candidate, and explain each finding as a concrete cause and consequence. Group repeated symptoms under their shared remedy and distinguish required changes from useful options. Deep review adds deliberate coverage of rollout, security, and structural quality. Unfinished required checks stay visible beside the verdict and prevent approval.
+| Installed with | Command                                       |
+| -------------- | --------------------------------------------- |
+| Claude Code    | `claude plugin update hyperskills@hyperb1iss` |
+| Codex          | `codex plugin marketplace upgrade hyperb1iss` |
+| Skills CLI     | `npx skills update`                           |
 
-```text
-/hyperskills:hyper-pr-review
-```
+If you installed `codex-review`, it is now part of `cross-model-review`. Updating does not remove standalone copies of retired skills, so look at those and delete them yourself.
 
-### `codex-imagegen`
+## Contribute
 
-Delegate raster generation or editing when another harness needs Codex's image capability. Preserve reference roles and edit invariants, keep jobs and receipts distinct, and verify the delivered files. Prefer native image tools when already available; capability and billing depend on the configured environment.
+The most useful thing you can send is a [skill that misfired](https://github.com/hyperb1iss/hyperskills/issues/new?template=skill-misfire.yml): the request you typed, the host and model, and what the agent did. [CONTRIBUTING.md](CONTRIBUTING.md) covers local setup and what a change needs. The [changelog](CHANGELOG.md) records what each release changed.
 
-```text
-/hyperskills:codex-imagegen
-```
-
-### `super-good-pr`
-
-Write and maintain PR descriptions with a clear title, a causal opening, and a visible path through the mechanism and evidence. Worked examples show how a small fix, a complex boundary, and a scoped update need different amounts of explanation. Preserve human-authored sections and template requirements. Spells out which steps a request to open, rework, or land a pull request already covers, and the few places to stop.
-
-```text
-/hyperskills:super-good-pr
-```
-
-### `deslop`
-
-Edit prose while preserving meaning, uncertainty, and the author's voice. Includes a protection-aware scanner, surface profiles, editing techniques, and a dated evidence catalog. Scanner candidates prompt judgment; stylistic patterns do not establish authorship.
-
-```text
-/hyperskills:deslop
-```
-
-### `dream`
-
-Review authorized conversation history for decisions and recurring lessons that should survive a session. Separates visible evidence from speculation, preserves provenance, checks current state before storing claims, and keeps project scope and sensitive data boundaries intact.
-
-```text
-/hyperskills:dream
-```
-
-### `demo-reel`
-
-Make a demo reel that doubles as an acceptance test of the real product. Every shot in the list is a test, a failed take starts a fix lane with evidence, and the whole reel is reshot until it passes. Bundled scripts check the toolchain, capture web pages deterministically at 4K, film an agent with a throwaway HOME, a dedicated login, and an allowlist (brakes rather than isolation, with a proof that shows which ones hold), and verify rendered video. An agent handed the skill's URL can clone it and run them; ffmpeg is the only system dependency, and browser capture adds Node and Playwright.
-
-```text
-/hyperskills:demo-reel
-```
-
-## Domain skills
-
-### `git`
-
-Handle rebases, stacked branches, conflict resolution, and shared worktrees. Preserve inspected remote expectations with explicit leases, compare rewrites using the appropriate evidence, and commit only owned staged content. Recovery begins by preserving the candidate state.
-
-```text
-/hyperskills:git
-```
-
-### `tui-design`
-
-Design terminal interfaces around capabilities, state, input, and lifecycle. Covers layout and visual hierarchy alongside Unicode width, fallback rendering, keyboard access, resize behavior, and terminal restoration. Includes a visual catalog and examples from existing applications.
-
-```text
-/hyperskills:tui-design
-```
-
-## Maintaining the library
-
-Metadata supports discovery; the entrypoint contains the essential decisions; references hold conditional detail. Short is useful when the procedure remains complete. A long reference is worthwhile only when an agent can find and use the relevant part.
-
-Version 3.11 removes the `uv`, `ruff`, `ty`, and `uv-build` skills. Their generic tool guidance belongs in model knowledge and current official documentation, while copied version tables require maintenance without adding enough value.
-
-Version 3.12 also retires the Tilt skill. Use current Tilt documentation and keep project-specific development patterns with the project.
-
-The [September 2026 review](docs/library-review-2026-09.md) records the substantive changes and research limits. The [evaluation cases](evals/README.md) exercise task behavior and routing; schema validation alone cannot establish that a skill helps.
-
-## Development
-
-The checks use `uv` (Python and isolated PyYAML), Bash, Perl, and ffmpeg (for the demo-reel selftest). Markdown linting and formatting use the tools named in the Makefile.
-
-```bash
-make check      # Parse manifests, YAML frontmatter, and bundled references
-make test       # Run validator, scanner, review-runner, and demo-reel regressions
-make all        # Run both checks and tests
-make lint       # Optional JSON, YAML, and Markdown lint tools
-make format     # Format tracked Markdown and JSON
-make sync-metadata # Regenerate the skill badge, inventory, and repository tree
-```
-
-The validator checks concrete `references/`, `scripts/`, and `assets/` declarations in skill entrypoints. It does not execute examples, crawl external links, or grade agent behavior. Review reference contents and run relevant behavioral cases when changing a workflow.
-
-CI also checks derived metadata and release consistency. The [release workflow](docs/releases.md) prepares a single PR containing the version, changelog, and release notes, then publishes the exact merged commit after validation. Ordinary skill changes leave the version unchanged until release preparation.
-
-See [AGENTS.md](AGENTS.md) for contribution guidance. Licensed under [MIT](LICENSE).
-
-<p align="center">💜 Built by <a href="https://hyperbliss.tech">Hyperbliss Technologies</a></p>
+[MIT licensed](LICENSE). 💜 Built by [Hyperbliss Technologies](https://hyperbliss.tech).
