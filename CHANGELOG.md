@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.13.6
+
+- hyper-pr-review says what to refuse instead of teaching how to review. It blocks working code that waits out a problem nobody has explained, builds for users who do not exist, fixes something beside where it goes wrong, or weakens a check, and it says when a defect is too small to block. On ten held-out pairs of pull requests it refused 78 of 90 that should not merge, against 62 with no skill and 52 of 89 with the 3.13.5 text, and approved 89 of 90 that should. The pairs were written from the skill's own four rules. It finds about as many bugs as no skill does, and Claude Haiku 5.5 still approves needless machinery.
+- Review reports open with the verdict and are shorter, 316 words on average against 506. The review lenses and example reports are gone.
+- git explains how to adopt, start and land one of GitHub's native stacks. It lands a stack by its last approved pull request, so a layer added after the approval check is not merged with it.
+- The plugin has an icon and a description that says what the skills are for. The README has a new front page with measured results, and there are contributing and security guides and a form for reporting a skill that opened at the wrong time.
+- evals/cases/merge-bar publishes 27 pairs of pull requests that test whether a reviewer makes the right merge decision.
+
 ## 3.13.5
 
 - implement treats a reported bug as one sighting of a mistake and fixes every place that shares it, instead of naming the copies and asking. On eight held-out cases it passed 46 of 48 trials, against 17 for the previous text.
